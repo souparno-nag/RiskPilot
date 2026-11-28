@@ -819,9 +819,18 @@ Text is decomposed per sentence into claims of shape
        matched = abs(claim - truth) <= max(rel_tol * abs(truth), abs_floor)
        rel_tol   = 0.01     # 1% of the value
        abs_floor = 0.0005   # 0.05 percentage points
-5. Ignore-list: years (1900–2100), counts already in the snapshot
-   (n_breaches, n_observations), window sizes (20, 60, 250, 252)
+5. Ignore-list: years (1900–2100), the annualization factor 252, and
+   window lengths only when written as a window ("20-day", "60d", "250-day")
+6. Counts are checked, not ignored: n_breaches and n_observations must
+   match exactly, expected_breaches within tolerance, for the attributed
+   asset
 ```
+An earlier draft ignored `n_breaches` and `n_observations`. The breach count
+is the backtest's headline figure (§10.3). Ignoring it would let a fabricated
+"41 breaches against 25 expected" pass untouched, which is exactly the claim
+a reader is most likely to act on. Window lengths are ignored only in window
+phrasing, so "20 breaches" is still checked even though 20 is also a window
+size.
 Tolerance matters more than it looks — strict equality flags every correctly
 rounded number and the guardrail becomes noise you learn to ignore. The
 `abs_floor` term matters equally: risk figures are small (VaR ≈ 0.02, not 42),
@@ -1667,6 +1676,7 @@ flattering one.
 | `test_agreement_promotes_severity` | Same date flagged by both → `agreement="both"`, severity raised |
 | `test_agreement_clamps_iforest_only` | iforest-only flag stays `severity="low"` |
 | `test_guardrail_catches_fabrication` | Invented number → `unverified_number` |
+| `test_guardrail_catches_fabricated_breach_count` | "41 breaches" when `n_breaches` = 27 → `unverified_number`; "27 breaches" → verified; the "20" in "20-day volatility" is not checked as a claim |
 | `test_guardrail_tolerates_rounding` | "42%" against 0.4213 → verified |
 | `test_guardrail_tolerance_small_magnitude` | "2.1%" against VaR 0.0208 → verified; "2.9%" → rejected. Pins hybrid tolerance at small values, where relative-only and absolute-only diverge sharply |
 | `test_guardrail_allows_snapshot_relational` | "div. benefit fell as correlations rose" with no investigation → verified (Category A) |

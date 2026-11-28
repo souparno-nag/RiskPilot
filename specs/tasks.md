@@ -207,9 +207,10 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 ### T4.3 Guardrail checks 1–3
 - [ ] `core/guardrail.py`: numeric verification with **hybrid tolerance** `max(0.01 × truth, 0.0005)`
+- [ ] Counts (`n_breaches`, `n_observations`) verified exactly, not ignored; window lengths ignored only in window phrasing ("20-day")
 - [ ] Attribution check — value must match that asset and metric
 - [ ] Direction check against the sign of the snapshot's `change` entry for that asset and metric
-- [ ] Tests: `test_guardrail_catches_fabrication`, `test_guardrail_tolerates_rounding`, `test_guardrail_tolerance_small_magnitude`, `test_guardrail_catches_misattribution`, `test_guardrail_catches_reversed_direction`
+- [ ] Tests: `test_guardrail_catches_fabrication`, `test_guardrail_catches_fabricated_breach_count`, `test_guardrail_tolerates_rounding`, `test_guardrail_tolerance_small_magnitude`, `test_guardrail_catches_misattribution`, `test_guardrail_catches_reversed_direction`
 
 **Done when:** all five pass against hand-written fake commentary strings. **No LLM needed for this task.**
 
