@@ -36,6 +36,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 **Done when:** `pip install -r requirements.txt` succeeds in a clean venv and `pytest` runs (collecting zero tests).
 
+> Note: Python is pinned to 3.12. `.python-version` (containing `3.12`) is committed; the venv is created with `python3.12 -m venv .venv` (gitignored).
+
 ### T0.2 Config files and loader
 - [ ] `config/portfolio.yaml` and `config/thresholds.yaml` per Design §16
 - [ ] `adapters/config_loader.py` with dataclass-backed typed config

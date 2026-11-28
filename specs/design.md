@@ -299,6 +299,7 @@ riskpilot/
 │   └── test_guardrail.py
 ├── data/cache/                 # gitignored parquet cache
 ├── .env.example                # OPENROUTER_API_KEY
+├── .python-version             # 3.12 (venv: python3.12 -m venv .venv)
 ├── requirements.txt
 └── README.md
 ```
