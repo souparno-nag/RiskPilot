@@ -21,7 +21,28 @@ Work is split into separate sessions, usually one task each.
 
 1. Find where things stand from the `tasks.md` checkboxes and `git log`.
 2. Do only the task this session was started for.
-3. Before finishing, tick the task's boxes (`[x]`) in `tasks.md` and commit.
+3. Keep `tasks.md` up to date as you go (rules below).
+
+## Tracking progress in `tasks.md`
+
+`tasks.md` is the only progress record, and the next session trusts it, so
+keep it accurate. Use its legend: `[ ]` todo · `[~]` in progress ·
+`[x]` done · `[-]` cut.
+
+- **On starting a task**, mark its first checkbox `[~]` and commit.
+- **As each checkbox's work lands**, mark it `[x]` in the same commit as the
+  code and tests it describes. Don't save the ticking for the end.
+- **Mark `[x]` only when it's actually true.** The code exists and the tests
+  named on that line pass. If a test is failing or a step was skipped, leave
+  it `[ ]` or `[~]` and add a short indented note saying why.
+- **A task is done** only when every box is `[x]` or `[-]` and its
+  **Done when:** condition has been checked, not assumed.
+- **Cutting something** means marking it `[-]` with a one-line reason (for
+  example, "cut: time, see cut order").
+- **Stopping partway** means leaving the unfinished boxes as `[~]`/`[ ]`, adding
+  a `> Next:` note under the task saying where to resume, and committing it.
+- Never change a task's wording to make it look done. If the spec changed,
+  update `design.md` too and say so in the commit.
 
 Tasks marked ⇄ can run in parallel. If two run at the same time, give each
 its own git worktree and branch.
