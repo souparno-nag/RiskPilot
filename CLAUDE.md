@@ -49,8 +49,9 @@ its own git worktree and branch.
 
 ## Ask before anything that needs the user
 
-Stop and ask, rather than working around it, when a task needs something
-only the user can provide or approve:
+**Pause and ask, then wait for the answer.** Don't work around it, guess,
+or substitute something else, when a task needs something only the user can
+provide or approve:
 
 - **Secrets and accounts:** API keys (for example `OPENROUTER_API_KEY`),
   tokens, or sign-ups. Never invent, hardcode, or commit a key. Ask the user
@@ -62,9 +63,10 @@ only the user can provide or approve:
 - **Choices the spec leaves open**, such as which OpenRouter model to use.
 
 When asking, say exactly what's needed, where it goes, and why the task needs
-it. Carry on with any part of the task that doesn't depend on it. If the task
-can't continue, leave a `> Blocked:` note under it in `tasks.md` and commit,
-so the next session knows what it's waiting on.
+it. Then stop and wait for the user to reply; don't keep building past that
+point. Before pausing, commit finished work and leave a `> Blocked:` note
+under the task in `tasks.md` saying what it's waiting on, so the next
+session knows if this one ends first.
 
 ## Commits
 
