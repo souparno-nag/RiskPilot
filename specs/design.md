@@ -1822,7 +1822,7 @@ cache:
                                  # as_of; also used by data_quality_router
 
 llm:
-  model: <set at build time>
+  model: null                    # set at build time (OpenRouter model string)
   temperature: 0.2
   max_retries: 3
 ```

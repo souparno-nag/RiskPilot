@@ -39,7 +39,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Note: Python is pinned to 3.12. `.python-version` (containing `3.12`) is committed; the venv is created with `python3.12 -m venv .venv` (gitignored).
 
 ### T0.2 Config files and loader
-- [~] `config/portfolio.yaml` and `config/thresholds.yaml` per Design §16
+- [x] `config/portfolio.yaml` and `config/thresholds.yaml` per Design §16
 - [ ] `adapters/config_loader.py` with dataclass-backed typed config
 - [ ] **All four load-time validations** (Design §16):
   1. weights sum to 1.0 ± 0.001

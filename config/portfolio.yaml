@@ -1,0 +1,5 @@
+tickers: [AAPL, MSFT, NVDA, JPM, XOM]
+weights: {AAPL: 0.25, MSFT: 0.25, NVDA: 0.20, JPM: 0.15, XOM: 0.15}
+lookback_days: 504          # ~2 trading years
+as_of: null                 # null = today (live run); a date = point-in-time
+                            # run. Eval cases set this per case.

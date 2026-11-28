@@ -1,0 +1,58 @@
+var_confidence: [0.95, 0.99]
+vol_windows: [20, 60]
+backtest_window: 250            # estimation window. Fetched as warm-up
+                                # BEFORE the lookback window, so the test
+                                # period = lookback_days (~504 days,
+                                # ~25 expected breaches at 95%)
+zscore_window: 60               # rolling baseline, excludes day t (§10.4)
+zscore_threshold: 3.0
+
+fat_tail_kurtosis: 6.0           # TUNE on the eval set — see §11.2;
+                                 # 3 would make the router a constant
+iforest_contamination: 0.02      # JUSTIFY, don't default — see §10.4
+                                 # record sensitivity check in README
+iforest_random_state: 42
+
+kupiec_alpha: 0.05
+christoffersen_alpha: 0.05
+min_breaches_for_conclusive: 5   # below this → status "inconclusive"
+low_power_breach_threshold: 25   # below this → low_power_warning=True
+
+min_observations: 250
+top_anomalies_per_asset: 3
+direction_lag_days: 20           # snapshot `change` is measured over this
+
+guardrail_rel_tol: 0.01
+
+escalation:
+  recency_window_days: 5                 # paths (a)/(b) only see anomalies
+                                         # from the last N trading days
+  iforest_escalation_percentile: 0.005   # 0.5% — tighter than contamination
+  breach_excess_multiple: 1.5            # paths (a)/(c) corroboration
+  max_investigations: 3
+
+investigator:
+  max_iterations: 6              # per investigation
+  recursion_limit: 25            # LangGraph backstop
+  repeat_call_limit: 2           # identical signature before refusal
+  timeout_seconds: 60
+  whole_run_budget_seconds: 180
+  benchmark_ticker: SPY
+  sector_etfs: [XLK, XLF, XLE]
+  peer_map:                      # EVERY portfolio ticker needs an entry,
+    AAPL: [MSFT, GOOGL]          # validated at load time. An empty list is
+    MSFT: [AAPL, GOOGL, ORCL]    # a valid, explicit "no natural peers".
+    NVDA: [AMD, INTC, AVGO]
+    JPM:  [BAC, GS, WFC]
+    XOM:  [CVX, COP]
+
+cache:
+  max_age_hours: 24              # live runs only: refetch after one
+                                 # trading day
+  max_data_lag_business_days: 3  # stale if last date is this far behind
+                                 # as_of; also used by data_quality_router
+
+llm:
+  model: null                    # set at build time (OpenRouter model string)
+  temperature: 0.2
+  max_retries: 3
