@@ -545,8 +545,8 @@ class InvestigationState(TypedDict, total=False):
     called_signatures: Annotated[list[str], operator.add]  # no-repeat guard
     pending_tool: Optional[str]       # set by investigator_node,
     pending_args: Optional[dict]      # consumed by tool_node. Must be
-                                      # declared: LangGraph rejects updates
-                                      # to keys not in the schema
+                                      # declared: LangGraph only keeps
+                                      # updates to keys in the schema
 
     # working hypothesis, updated each turn — enables the efficiency metric
     working_hypothesis: Optional[str]
