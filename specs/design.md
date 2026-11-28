@@ -1372,16 +1372,16 @@ that date, and no later data is visible.
 ```yaml
 - id: covid_crash_2020
   stratum: high_vol
-  tickers: [SPY, AAPL]
+  weights: {AAPL: 0.5, JPM: 0.5}
   as_of: 2020-03-20
-  lookback_days: 500
+  lookback_days: 504
   expected: >
     Sharp volatility spike, at least one high-severity anomaly, VaR
     breaches well above expected.
 
 - id: quiet_period_2017
   stratum: calm
-  tickers: [SPY, AAPL]
+  weights: {AAPL: 0.5, JPM: 0.5}
   as_of: 2017-08-15
   expected: >
     Low volatility, few or no anomalies, well-calibrated VaR. Must NOT
@@ -1389,11 +1389,20 @@ that date, and no later data is visible.
 
 - id: random_seed42_03
   stratum: random
-  tickers: [SPY, AAPL]
+  weights: {AAPL: 0.5, JPM: 0.5}
   as_of: 2019-06-11
   expected: >
     [written before first run]
 ```
+
+**Each case is a valid portfolio config.** A case sets `weights` (the
+tickers are its keys) and `as_of`; benchmark, sector ETFs, and `peer_map`
+come from `thresholds.yaml`, and the merged config goes through the same
+load-time validation as a live run (§16). That rules out holding the
+benchmark: an earlier draft used `tickers: [SPY, AAPL]` with no weights,
+which fails three of the four checks. It held the benchmark, SPY had no
+`peer_map` entry, and there were no weights to sum. `compare_to_benchmark`
+would also have compared SPY against itself.
 
 ### 14.2 Judge protocol and reliability
 
@@ -1517,6 +1526,7 @@ flattering one.
 | `test_panel_carries_volume` | `MarketPanel.volume` is populated and reaches `InvestigationState` |
 | `test_all_tools_runnable_from_send_payload` | Every one of the 8 tools executes against the exact dict `escalation_router` dispatches — the regression guard for the three tools that were unreachable |
 | `test_peer_map_completeness_validated` | A portfolio ticker missing from `peer_map` fails at load |
+| `test_eval_cases_pass_config_validation` | Every case in `eval/cases.yaml`, merged with `thresholds.yaml`, passes all load-time validations |
 
 The five highest-value tests: `test_backtest_no_lookahead` (the most common and
 most embarrassing backtesting bug), `test_guardrail_catches_misattribution`
