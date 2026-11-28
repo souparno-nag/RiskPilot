@@ -29,7 +29,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 ### T0.1 Repo skeleton
 - [x] Create the directory tree from Design §7
-- [ ] `.gitignore`: `.env`, `data/cache/`, `__pycache__/`, `eval/results_*.json`, `*.jsonl`
+- [x] `.gitignore`: `.env`, `data/cache/`, `__pycache__/`, `eval/results_*.json`, `*.jsonl`
 - [ ] `requirements.txt`: `pandas numpy scipy scikit-learn yfinance langgraph langchain-core streamlit pyyaml python-dotenv requests pytest pyarrow`
 - [ ] `.env.example` with `OPENROUTER_API_KEY=`
 - [ ] `README.md` stub

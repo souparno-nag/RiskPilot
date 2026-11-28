@@ -1,3 +1,10 @@
+# RiskPilot (specs/tasks.md T0.1)
+.env
+data/cache/
+__pycache__/
+eval/results_*.json
+*.jsonl
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
