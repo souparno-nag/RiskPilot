@@ -1,0 +1,347 @@
+# RiskPilot — Implementation Tasks
+
+**Companion docs:** `RiskPilot_Requirements.md` v2.0, `RiskPilot_Design.md` v1.0
+**Last updated:** 2026-08-13
+
+---
+
+## How to use this file
+
+Tasks are grouped into phases. Within a phase, tasks are ordered; across some
+phases they're parallel (marked ⇄). Each task lists its **deliverable**, its
+**done-when** condition, and the **doc reference** for the spec.
+
+Rules that apply throughout:
+
+- **Write the test in the same task as the code.** Not a later phase. The tests
+  are listed inline because they're the done-condition, not a cleanup step.
+- **Mock the LLM in all loop tests.** Bounds and state-merging are mechanical
+  properties; testing them against a live API is slow, costs money, and fails
+  for unrelated reasons.
+- **Commit at every task boundary.** Each is small enough to be one commit.
+- **Never `git add .`** — `.env` and `data/cache/` must stay out.
+
+Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
+
+---
+
+# Phase 0 — Project setup
+
+### T0.1 Repo skeleton
+- [ ] Create the directory tree from Design §7
+- [ ] `.gitignore`: `.env`, `data/cache/`, `__pycache__/`, `eval/results_*.json`, `*.jsonl`
+- [ ] `requirements.txt`: `pandas numpy scipy scikit-learn yfinance langgraph langchain-core streamlit pyyaml python-dotenv requests pytest pyarrow`
+- [ ] `.env.example` with `OPENROUTER_API_KEY=`
+- [ ] `README.md` stub
+
+**Done when:** `pip install -r requirements.txt` succeeds in a clean venv and `pytest` runs (collecting zero tests).
+
+### T0.2 Config files and loader
+- [ ] `config/portfolio.yaml` and `config/thresholds.yaml` per Design §16
+- [ ] `adapters/config_loader.py` with dataclass-backed typed config
+- [ ] **All four load-time validations** (Design §16):
+  1. weights sum to 1.0 ± 0.001
+  2. every portfolio ticker has a `peer_map` key (empty list valid, missing key is an error)
+  3. benchmark ticker resolves
+  4. no ticker appears in both portfolio and context tiers
+- [ ] `test_config_validation.py` — one test per validation, each asserting a loud failure
+
+**Done when:** a deliberately broken config (weights=0.9, MSFT removed from peer_map) fails at load with a clear message.
+
+> ⚠️ Validation 2 exists because the original config omitted MSFT from `peer_map` — `check_peer_correlation` would have silently gone unavailable with no indication why.
+
+---
+
+# Phase 1 — Data foundation
+
+### T1.1 `models.py` — all dataclasses
+- [ ] Transcribe every dataclass from Design §8: `MarketPanel`, `AssetRisk`, `PortfolioRisk`, `RiskSnapshot`, `BacktestResult`, `AnomalyRecord`, `ToolCall`, `InvestigationResult`, `CommentaryDraft`, `ReviewVerdict`, `Claim`, `GuardrailReport`
+- [ ] All `frozen=True`
+- [ ] `MarketPanel.universe` property
+
+**Done when:** `from riskpilot.models import *` imports cleanly; no logic yet.
+
+### T1.2 Market data adapter — two-tier universe
+- [ ] `adapters/market_data.py` returning `MarketPanel`
+- [ ] Resolve `universe = portfolio ∪ {benchmark} ∪ sector_etfs ∪ ⋃ peer_map.values()`
+- [ ] Fetch **`adj_close` AND `volume`** — three tools and the iforest `volume_z` feature need volume
+- [ ] Parquet cache with `fetched_at` + `last_data_date`
+- [ ] TTL invalidation: fetch > 24h old, or last data date > 3 business days behind
+- [ ] Context-ticker failures populate `unavailable` and **never raise**
+- [ ] Tests: `test_universe_includes_context_tickers`, `test_cache_invalidates_when_stale`, `test_panel_carries_volume`, `test_missing_context_ticker_does_not_fail_run`
+
+**Done when:** fetching the example portfolio pulls ~15 tickers (5 holdings + benchmark + 3 ETFs + peers) and a deleted cache file triggers a refetch.
+
+> ⚠️ An unbounded cache serves frozen prices forever — manufacturing the exact stale-data condition the router exists to detect. Get the TTL right here, not later.
+
+### T1.3 Returns
+- [ ] `core/returns.py`: log returns from **adjusted close**
+- [ ] Computed over the **full universe** — tools need peer/benchmark series
+- [ ] Drop tickers below `min_observations`, record in `unavailable`
+- [ ] Test: dividend/split date does not produce a fake return spike
+
+**Done when:** returns exist for every universe ticker with sufficient history.
+
+---
+
+# Phase 2 — Deterministic risk core
+
+### T2.1 Single-asset risk
+- [ ] `core/risk.py`: historical VaR (95/99), rolling vol (20/60d annualized), excess kurtosis
+- [ ] **Portfolio tickers only** — context tickers are never in the snapshot
+- [ ] Tests: `test_var_known_series`, `test_var_sign`
+
+**Done when:** VaR on a hand-built series equals the manually computed percentile.
+
+### T2.2 Minimal dashboard (early feedback)
+- [ ] `app/dashboard.py`: sidebar + Run button + per-asset metrics table
+- [ ] `@st.cache_data(ttl=3600)` on the fetch **only**
+- [ ] Graph invocation behind the explicit Run button, never on import
+
+**Done when:** `streamlit run app/dashboard.py` shows real VaR/vol numbers.
+
+> Build this now, not at the end. Everything downstream is easier to debug when you can see numbers.
+
+### T2.3 Portfolio risk
+- [ ] Historical simulation portfolio VaR (**primary**): current weights applied to historical returns, then empirical percentile
+- [ ] Variance-covariance VaR (**secondary comparison figure**) + `vcv_divergence`
+- [ ] Correlation and covariance matrices, `diversification_benefit`
+- [ ] Assert `diversification_benefit > 0` when all ρ < 1 (catches matrix misalignment)
+- [ ] Tests: `test_portfolio_var_diversification`, `test_portfolio_var_perfect_correlation`, `test_portfolio_var_method_consistency`, `test_context_ticker_excluded_from_portfolio_math`
+
+**Done when:** on synthetic normal data the two methods nearly agree; on fat-tailed data var-cov reads lower.
+
+---
+
+## ⇄ T2.4 and T2.5 are independent — switch when stuck
+
+### T2.4 Backtesting
+- [ ] `core/backtest.py`: **rolling out-of-sample** VaR — day `t` uses only data before `t`
+- [ ] Kupiec PoF (LR_uc, df=1)
+- [ ] Christoffersen independence (LR_ind, df=1)
+- [ ] Three-state status: `calibrated` / `miscalibrated` / `inconclusive`
+- [ ] `low_power_warning` when `n_breaches < 25`
+- [ ] Edge cases: 0 breaches, all breaches → `inconclusive`, no `log(0)` crash
+- [ ] Tests: `test_backtest_no_lookahead` ⭐, `test_kupiec_well_calibrated`, `test_kupiec_miscalibrated`, `test_kupiec_low_sample_inconclusive`, `test_kupiec_zero_breaches`, `test_christoffersen_detects_clustering` ⭐
+
+**Done when:** `test_backtest_no_lookahead` passes — altering data after index `t` leaves the VaR estimate at `t` unchanged.
+
+> ⭐ These two are the highest-value tests in the project. Lookahead bias is the classic backtesting bug; the clustering test proves you know why one calibration test isn't enough.
+
+### T2.5 Anomaly detection
+- [ ] Z-score detector on rolling vol and returns, threshold ±3, severity tiers
+- [ ] Isolation forest on `[ret, vol_20d, vol_chg, volume_z]`, `random_state=42`
+- [ ] **Contamination sensitivity check**: run {0.01, 0.02, 0.05} on Mar-2020 and mid-2017 windows; record counts and overlap in `README.md`; pick from that evidence
+- [ ] `merge_anomalies`: `agreement` field — `both` promotes severity, `iforest_only` clamps to `low`
+- [ ] **Preserve raw isolation scores** — the escalation path needs percentile ranking, not just the clamped severity
+- [ ] Ranking: `both` → `zscore_only` → `iforest_only`, capped at `top_n_per_asset`
+- [ ] Tests: `test_zscore_flags_spike`, `test_iforest_deterministic`, `test_agreement_promotes_severity`, `test_agreement_clamps_iforest_only`
+
+**Done when:** identical input twice produces identical flags, and the sensitivity table is written down.
+
+> ⚠️ Keeping raw isolation scores is easy to miss and blocks T3.2's path (b). The clamped severity alone can't express "extreme tail."
+
+---
+
+# Phase 3 — Graph assembly
+
+### T3.1 State and deterministic routers
+- [ ] `graph/state.py`: `RiskPilotState` + `InvestigationState`
+- [ ] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
+- [ ] `data_quality_router` (bounded single refetch; context tickers exempt from staleness triggers)
+- [ ] `anomaly_method_router` — must **not** branch on `inconclusive`
+- [ ] Tests: `test_router_low_sample`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`
+
+### T3.2 Escalation router ⭐
+- [ ] Three eligibility paths (Design §11.3):
+  - (a) `severity=="high"` and `agreement in ("both","zscore_only")`
+  - (b) `iforest_only` with isolation score in the bottom 0.5 percentile
+  - (c) `status=="miscalibrated"` AND `n_breaches > 1.5 × expected`
+- [ ] Priority: corroborated anomaly → `high`; anomaly alone → `medium`; backtest alone → `low`
+- [ ] Cap at `max_investigations`, ties broken by severity then |score|
+- [ ] Tests: `test_escalation_iforest_extreme_path`, `test_escalation_iforest_routine_does_not`, `test_escalation_anomaly_alone_suffices`, `test_escalation_backtest_alone_suffices`, `test_escalation_priority_ordering`, `test_escalation_respects_max`, `test_context_ticker_cannot_escalate`
+
+**Done when:** running against a known-turbulent window (Mar 2020) escalates at least one ticker, and a calm window escalates none or few.
+
+> ⚠️ **Verify escalation actually fires before building anything downstream.** The Investigator is the centerpiece; if this gate is too tight, it never runs and the ablation measures nothing. Both prior versions of this rule were structurally near-dormant.
+
+### T3.3 Main graph wiring
+- [ ] `graph/build.py`: nodes + conditional edges, no LLM stages yet
+- [ ] Runs headless end-to-end producing snapshot + backtest + anomalies + escalation list
+
+**Done when:** `python -m riskpilot.graph.build` prints a full deterministic result.
+
+---
+
+# Phase 4 — Tools and LLM adapter
+
+## ⇄ T4.1, T4.2, T4.3 are independent
+
+### T4.1 Diagnostic tools ⭐
+- [ ] `core/diagnostics.py` — all 8 tools per Design §12.0
+- [ ] Correct dependencies: `panel` for `check_volume_profile`/`decompose_drawdown`/`check_data_integrity`; `backtest` for `check_breach_clustering`; context tickers for `compare_to_benchmark`/`check_peer_correlation`
+- [ ] Every tool returns `ToolCall` with both `result_summary` (LLM-readable) and `result_values` (machine-checkable)
+- [ ] Structured errors into `result_values` — **never raise**
+- [ ] Empty peer list → explicit "no peer group configured"
+- [ ] Tests: `test_each_tool_returns_toolcall`, `test_tool_error_does_not_raise`
+
+**Done when:** all 8 run against a real fetched panel and return well-formed results.
+
+> Build these as plain tested functions **before** the loop exists. Debugging an agent loop and an untested tool simultaneously is how you lose a weekend.
+
+### T4.2 OpenRouter adapter
+- [ ] `adapters/llm.py`: POST to `/v1/chat/completions`, model from config, `temperature=0.2`, `response_format=json_object`
+- [ ] Exponential backoff on 429/5xx, max 3 attempts
+- [ ] Terminal failure → append to `errors`, return `None`. **Never let an LLM exception escape a node.**
+- [ ] Per-stage latency and token logging from day one
+
+### T4.3 Guardrail checks 1–3
+- [ ] `core/guardrail.py`: numeric verification with **hybrid tolerance** `max(0.01 × truth, 0.0005)`
+- [ ] Attribution check — value must match that asset and metric
+- [ ] Direction check against actual sign of change
+- [ ] Tests: `test_guardrail_catches_fabrication`, `test_guardrail_tolerates_rounding`, `test_guardrail_tolerance_small_magnitude`, `test_guardrail_catches_misattribution`, `test_guardrail_catches_reversed_direction`
+
+**Done when:** all five pass against hand-written fake commentary strings. **No LLM needed for this task.**
+
+> ⚠️ Hybrid tolerance, not purely relative. A 1% relative band on VaR ≈ 0.02 is ±0.0002 — it rejects every correctly-rounded figure.
+
+---
+
+# Phase 5 — The Investigator ⭐
+
+### T5.1 Subgraph skeleton with mocked LLM
+- [ ] `graph/subgraph.py`: `investigator_node`, `tool_node`, `conclude_node`
+- [ ] `add_edge("tools", "investigator")` — **the cycle**
+- [ ] `called_signatures` no-repeat guard (2× identical → refusal note, tool not re-executed)
+- [ ] Iteration cap → `terminated_by="iteration_cap"`, a **normal outcome, not an error**
+- [ ] Tests with scripted mock LLM: `test_investigator_respects_iteration_cap` ⭐, `test_investigator_no_repeat_calls`, `test_investigator_terminates_on_conclude`, `test_evidence_chain_ordering`
+
+**Done when:** an always-call-tool mock terminates cleanly at 6 iterations. **No real API calls in these tests.**
+
+### T5.2 Send fan-out
+- [ ] `escalation_router` returns `[Send("investigate", {...}) for t in escalated]`
+- [ ] Payload includes `ticker`, `trigger`, `priority`, `snapshot`, `returns`, **`panel`**, **`backtest`**, **`peers`**, **`benchmark`**
+- [ ] Results merge into `state["investigations"]` via reducer
+- [ ] Tests: `test_send_fanout_count`, `test_investigations_reducer_merges`, `test_all_tools_runnable_from_send_payload` ⭐
+
+**Done when:** `test_all_tools_runnable_from_send_payload` passes — every tool executes against the exact dict the router dispatches.
+
+> ⭐ This test asserts the contract between dispatch and tools. An earlier draft left three tools unreachable because the payload omitted `panel`, and two more with nothing to compare against. It catches that whole class before any of it costs you debugging time.
+
+### T5.3 Real LLM + prompt
+- [ ] `prompts/investigator.txt` per Design §12.0
+- [ ] **`inconclusive` explicitly stated as a correct answer** — without this the model always manufactures a confident hypothesis to fill the schema
+- [ ] 60s per-investigation timeout
+- [ ] `eval/investigator_log.jsonl` instrumentation **from the first run**
+- [ ] Manual smoke test on Mar 2020 (expect `market_wide`) and a single-stock gap (expect `idiosyncratic`)
+
+**Done when:** two escalated tickers in one run produce visibly different evidence chains. That divergence is the proof the loop does real work.
+
+> ⚠️ Turn logging on now. Every investigator metric in the eval is reconstructed from this file; retrofitting means re-running everything.
+
+---
+
+# Phase 6 — Commentary, review, correction
+
+### T6.1 Commentary Writer
+- [ ] `agents/commentary.py` — JSON in, JSON out
+- [ ] Prompt: only numbers from DATA; no advice; 2–4 sentences per asset
+- [ ] **Causal language discipline**: EXPLANATORY phrasing only for investigated tickers; RELATIONAL elsewhere
+- [ ] Escalated tickers must state the hypothesis and cite the evidence chain
+
+### T6.2 Guardrail checks 4–5
+- [ ] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)
+- [ ] Check 5: evidence-chain citation verification
+- [ ] Tests: `test_guardrail_catches_external_causal`, `test_guardrail_allows_investigated_causal`, `test_guardrail_catches_contradicting_causal`, `test_guardrail_catches_uncited_evidence`, `test_guardrail_allows_snapshot_relational`, `test_guardrail_portfolio_paragraph_can_pass` ⭐
+
+**Done when:** a portfolio paragraph using relational language passes with **zero** investigations.
+
+> ⚠️ That last test is a regression guard. The earlier rule failed every portfolio paragraph on every run with no possible path to passing — the correction loop would exhaust both retries forever.
+
+### T6.3 Reviewer
+- [ ] `agents/reviewer.py` — **three** verdicts: disagree / commit / **affirm**
+- [ ] Prompt states plainly that affirm is correct for a good draft
+- [ ] Validation: disagree needs `revised_text`, commit needs `added_observation`; retry once, then `affirm` + `inconclusive`
+- [ ] `eval/reviewer_log.jsonl` from the first run
+- [ ] Planted-error harness: inject known errors, measure catch rate
+
+### T6.4 Self-correction cycle
+- [ ] Guardrail failure → back to writer with the specific failed claims
+- [ ] Max 2 retries, then render flagged
+- [ ] Test: `test_self_correction_max_retries`
+
+---
+
+# Phase 7 — Dashboard and evaluation
+
+## ⇄ T7.1 and T7.2 are independent
+
+### T7.1 Dashboard build-out
+- [ ] Metric cards, per-asset table, correlation heatmap
+- [ ] Backtest panel: breach count vs expected **first**, p-value with low-power caveat second, three-state badge
+- [ ] **Investigation panel** — hypothesis badge, confidence, `n_iterations`, `terminated_by`, expandable ordered evidence chain
+- [ ] Commentary with guardrail + reviewer badges, retry count
+- [ ] **Streaming**: render metrics (~2s) and backtest (~3s) before LLM stages finish
+- [ ] Per-stage progress, not one opaque spinner
+- [ ] 180s whole-run budget → metrics-only fallback
+
+**Done when:** deterministic results appear within seconds while investigations continue in the background.
+
+> The investigation panel is the demo. It makes the agent's reasoning inspectable instead of asking anyone to trust a paragraph.
+
+### T7.2 Eval harness
+- [ ] `eval/README.md` — case selection methodology, written **before** cases
+- [ ] `eval/cases.yaml` — ~18 cases: 5 high-vol, 4 calm, 4 breach-cluster, **5 random via `random.Random(42)`**
+- [ ] Expected summaries written **before first run**
+- [ ] `eval/run_eval.py` — judge 3× per case, binary rubric
+- [ ] Hand-score ≥5 cases blind; report judge-human agreement
+- [ ] Report inter-run variance
+- [ ] Metrics: escalation rate by trigger path, tool-call efficiency, hypothesis distribution (incl. **inconclusive rate**), mean iterations, cap rate, hypothesis accuracy on known cases, reviewer base rates + catch rate + guardrail correlation
+- [ ] **Ablation run** with the Investigator disabled
+
+**Done when:** results JSON contains every metric in Design §14.3 and ≥5 of 18 cases escalated.
+
+> ⚠️ If escalation fires on fewer than ~5 cases, go back to T3.2 and loosen thresholds. Every investigator metric depends on it, and the ablation is measuring nothing without it.
+
+---
+
+# Phase 8 — Documentation
+
+### T8.1 README
+- [ ] What it does, architecture diagram, setup, run instructions
+- [ ] **Contamination sensitivity table** from T2.5
+- [ ] **Eval results** with strata breakdown and judge agreement
+- [ ] **Known limitations** — all 12 from Requirements §10, verbatim
+- [ ] Design decisions with the rejected alternative for each
+
+### T8.2 Interview prep notes (not committed)
+Have an answer ready for each:
+- Why historical simulation over variance-covariance for portfolio VaR?
+- Why report Kupiec with a low-power caveat instead of pass/fail?
+- What does Christoffersen catch that Kupiec can't?
+- Why is routing rule-based but investigation LLM-driven?
+- Why does the guardrail contain no LLM call?
+- Why three reviewer verdicts instead of the paper's two?
+- What did the ablation show, and what would you conclude if it showed nothing?
+- Walk through one case the system got wrong.
+
+---
+
+## Cut order if time runs short
+
+1. Phase 8.1 polish
+2. Dashboard polish — **keep the investigation panel**
+3. Variance-covariance comparison figure
+4. Self-correction cycle (T6.4)
+5. Reviewer (T6.3) — the Investigator is the stronger component
+6. Trim the toolbox from 8 tools to 4 — the loop is the point, not breadth
+
+**Never cut:** the Investigator loop, the guardrail, the eval harness. Those three are what make the project defensible rather than impressive-sounding.
+
+---
+
+## Critical path
+
+`T0.2 → T1.1 → T1.2 → T1.3 → T2.1 → T2.4/T2.5 → T3.2 → T4.1 → T5.1 → T5.2 → T5.3 → T6.1 → T7.2`
+
+Everything else can slip without blocking the eval result, which is the artifact worth having.

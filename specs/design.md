@@ -1,0 +1,1700 @@
+# RiskPilot — Design Document (HLD + LLD)
+
+**Version:** 1.0
+**Status:** Design / pre-implementation
+**Companion doc:** `RiskPilot_Requirements.md` v2.0
+**Last updated:** 2026-08-13
+
+---
+
+# Part I — High-Level Design (HLD)
+
+## 1. Design philosophy
+
+Three principles drive every decision below:
+
+1. **Every computation is deterministic; an LLM decides which computations to
+   run.** All risk math (VaR, volatility, covariance, Kupiec, Christoffersen)
+   and all eight diagnostic tools are pure, testable Python. No LLM ever
+   produces a number. The Investigator (§12.4) selects *which* tools to call
+   and forms a hypothesis from their results; every figure it cites traces to a
+   logged tool return. This is a deliberate amendment to the original
+   "deterministic core, probabilistic edge" framing — LLM judgment now enters
+   the analytical path, but only as a *selector*, never as a calculator.
+2. **State flows, functions are pure.** Every LangGraph node is a function of
+   the form `(state) -> partial_state`. Nodes never mutate global state, never
+   call each other directly, and never hold hidden internal state. This makes
+   every node independently unit-testable without spinning up the graph.
+3. **Nothing reaches the user unverified.** LLM output passes a reviewer and a
+   numeric guardrail before it renders. Failure of either is *displayed*, not
+   silently swallowed.
+
+## 2. Layered architecture
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  Presentation layer          streamlit_app/              │
+│  Renders state. Contains zero business logic.            │
+└───────────────────────────┬─────────────────────────────┘
+                            │ reads RiskPilotState
+┌───────────────────────────▼─────────────────────────────┐
+│  Orchestration layer         graph/                      │
+│  LangGraph: node wiring, conditional edges, state schema │
+└───────────────────────────┬─────────────────────────────┘
+                            │ calls
+┌───────────────────────────▼─────────────────────────────┐
+│  Domain layer                core/                       │
+│  Pure functions: risk math, backtest, anomaly detection  │
+│  No LangGraph imports. No I/O. Fully unit-testable.      │
+└───────────────────────────┬─────────────────────────────┘
+                            │ calls
+┌───────────────────────────▼─────────────────────────────┐
+│  Adapter layer               adapters/                   │
+│  yfinance client, OpenRouter client, cache, config       │
+│  Only layer that touches network or disk.                │
+└─────────────────────────────────────────────────────────┘
+```
+
+**The key rule:** dependencies point downward only. `core/` must never import
+from `graph/` or `adapters/`. This is what lets you test the entire risk engine
+with a fabricated DataFrame and no network access.
+
+## 3. Component responsibilities
+
+| Component | Responsibility | Layer | Deterministic? |
+|---|---|---|---|
+| Data Retrieval | Fetch OHLCV, cache, clean | Adapter + graph node | Yes (given cache) |
+| Risk Calculator | VaR, volatility, covariance, portfolio VaR | Domain | Yes |
+| VaR Backtester | Breach count, Kupiec PoF test | Domain | Yes |
+| Decision Router | Choose anomaly path, escalate assets | Orchestration | Yes (rule-based) |
+| Z-score Detector | Univariate outlier flags | Domain | Yes |
+| Isolation Forest Detector | Multivariate outlier flags | Domain | Yes (seeded) |
+| **Diagnostic Tools (×8)** | Answer one specific question each | Domain | **Yes** |
+| **Risk Investigator** | Select tools, accumulate evidence, form hypothesis | Orchestration (LLM) | **No** |
+| Commentary Writer | Draft narrative from snapshot + investigation | Adapter (LLM) | No |
+| Reviewer (DoC) | Disagree / commit / affirm on draft | Adapter (LLM) | No |
+| Guardrail | Verify claims + evidence-chain citations | Domain | Yes |
+| Dashboard | Render state | Presentation | Yes |
+| Eval Harness | LLM-as-Judge + investigator metrics, offline | Standalone | No |
+
+**The Investigator is the only component where an LLM enters the analytical
+path.** It is nondeterministic in *what it chooses to compute*; everything it
+computes is deterministic. Keeping that line clean is what makes the evidence
+chain verifiable.
+
+## 4. Graph topology
+
+```
+                            START
+                              │
+                    ┌─────────▼──────────┐
+                    │  fetch_data         │
+                    └─────────┬──────────┘
+                              │
+                     ┌────────▼─────────┐
+                     │ conditional edge │  data_quality_router
+                     └───┬──────────┬───┘
+              stale/empty│          │ok
+                    ┌────▼────┐     │
+                    │ refetch │     │      (max 1 retry, then
+                    │ (bypass │     │       proceed degraded)
+                    │  cache) │     │
+                    └────┬────┘     │
+                         └─────┬────┘
+                     ┌─────────▼──────────┐
+                     │  compute_risk       │
+                     └─────────┬──────────┘
+                               │
+                     ┌─────────▼──────────┐
+                     │  backtest_var       │
+                     └─────────┬──────────┘
+                               │
+                      ┌────────▼─────────┐
+                      │ conditional edge │  anomaly_method_router
+                      └──┬─────┬──────┬──┘
+                 zscore  │     │ both │  iforest
+                    ┌────▼──┐  │   ┌──▼─────────┐
+                    │zscore │  │   │ iforest    │
+                    └────┬──┘  │   └──┬─────────┘
+                         │  ┌──▼──┐   │
+                         │  │both │───┘
+                         │  └──┬──┘
+                         └─────┴───────┐
+                     ┌─────────────────▼──┐
+                     │  merge_anomalies    │
+                     │  (agreement logic)  │
+                     └─────────┬──────────┘
+                               │
+                      ┌────────▼─────────┐
+                      │ conditional edge │  escalation_router
+                      └───┬──────────┬───┘
+              escalated   │          │  none
+                          │          │
+        ╔═════════════════▼══════╗   │
+        ║ INVESTIGATOR SUBGRAPH   ║   │   ← Send() fan-out,
+        ║ one per escalated       ║   │     N determined at runtime
+        ║ ticker (max 3)          ║   │
+        ║                         ║   │
+        ║   ┌──────────────────┐  ║   │
+        ║   │ investigator_node│◄─╫───╫────────┐
+        ║   │  LLM: reason over│  ║   │        │
+        ║   │  evidence, emit  │  ║   │        │
+        ║   │  tool_call | done│  ║   │        │
+        ║   └───┬──────────┬───┘  ║   │        │
+        ║       │          │ done ║   │        │
+        ║  ┌────▼─────┐    │      ║   │        │
+        ║  │ tool_node│────╫──────╫───╫────────┘
+        ║  │ execute, │    │      ║   │  evidence appended
+        ║  │ append   │    │      ║   │  (reducer merge)
+        ║  └──────────┘    │      ║   │
+        ║                  ▼      ║   │  bounds: max_iterations=6,
+        ║       InvestigationResult   │  recursion_limit, no-repeat rule
+        ╚══════════════════╪══════╝   │
+                           └─────┬─────┘
+                     ┌───────────▼────────┐
+                     │  write_commentary   │  ← LLM
+                     └─────────┬──────────┘
+                               │        ◄──────────────────┐
+                     ┌─────────▼──────────┐                │
+                     │  review_commentary  │  ← LLM (DoC)   │
+                     └─────────┬──────────┘                │
+                               │                            │
+                     ┌─────────▼──────────┐                │
+                     │  guardrail_check    │                │
+                     │  (deterministic)    │                │
+                     └────┬───────────┬───┘                │
+                   passed │           │ failed & retries<2  │
+                          │           └────────────────────┘
+                          │        SELF-CORRECTION CYCLE
+                          ▼
+                         END
+```
+
+**What makes LangGraph load-bearing here** — three things a DAG cannot do:
+
+1. **Cycles.** `investigator_node ⇄ tool_node` is an edge back to a visited
+   node. Neither the iteration count nor the tool sequence is known before
+   running, so a fixed `for` loop is not equivalent.
+2. **Runtime fan-out.** The `Send` API dispatches one subgraph per escalated
+   ticker; N isn't known until the backtest completes. The graph's shape is
+   determined at execution time.
+3. **State accumulation via reducers.** Each investigator turn sees the full
+   evidence log built by prior turns, merged by an `operator.add` reducer
+   rather than overwritten.
+
+Separately, two **deterministic** conditional routers (`data_quality_router`,
+`anomaly_method_router`) handle rule-based branching. These are not agentic and
+§11 says so explicitly — keeping the two categories distinct is the point.
+
+## 5. Data flow contract
+
+```
+config.yaml ──► MarketPanel                [two-tier universe]
+                  ├─ adj_close : DataFrame  [dates × universe]
+                  ├─ volume    : DataFrame  [dates × universe]
+                  ├─ portfolio_tickers : list[str]   (user holdings)
+                  └─ context_tickers   : list[str]   (benchmark + peers)
+                     │
+                     ├──► DataFrame(returns) [log returns, FULL universe —
+                     │                        tools need peer/benchmark series]
+                     │
+                     └──► RiskSnapshot {          [PORTFOLIO tickers only]
+                              per_asset: {ticker: AssetRisk}
+                              portfolio: PortfolioRisk
+                          }
+                              │
+                              ├──► BacktestResult {ticker: KupiecResult}
+                              │
+                              └──► List[AnomalyRecord]
+                                       │
+                                       ├──► escalated_tickers
+                                       │        │
+                                       │        └──► List[InvestigationResult]
+                                       │             (one per escalated ticker,
+                                       │              each with evidence_chain)
+                                       │
+                                       └──► CommentaryDraft
+                                                │
+                                                └──► ReviewVerdict
+                                                         │
+                                                         └──► GuardrailReport
+```
+
+Every arrow is a typed object, not a loose dict. Types are defined in
+`core/models.py` (§8 below).
+
+## 6. Key design decisions and trade-offs
+
+| Decision | Chosen | Rejected alternative | Why |
+|---|---|---|---|
+| Return type | Log returns | Simple returns | Time-additive; standard for volatility scaling by √252 |
+| Single-asset VaR | Historical (empirical percentile) | Parametric normal | Markets have fat tails; empirical makes no distributional assumption |
+| Portfolio VaR | **Historical simulation** (weights applied to historical returns, empirical percentile) | Variance-covariance as primary | Consistency with single-asset historical VaR; var-cov assumes joint normality, the exact assumption historical VaR exists to avoid. Var-cov retained as a **secondary comparison figure** — divergence between the two is itself informative |
+| Backtest | Rolling out-of-sample VaR vs. realized | In-sample VaR | In-sample backtesting is circular and always "passes" |
+| Calibration test | Kupiec PoF **+ Christoffersen independence** | Kupiec alone | Kupiec only tests breach *count*; Christoffersen tests whether breaches *cluster*. A model that fails in bursts passes Kupiec |
+| Calibration output | Three-state: calibrated / miscalibrated / **inconclusive** | Binary pass-fail | Kupiec has weak power at n≈500; a binary badge implies confidence the statistic doesn't support |
+| Anomaly routing | Rule-based router node | LLM-decided routing | Deterministic, cheap, explainable. Choosing *not* to use an LLM where a 5-line heuristic works is the engineering judgment |
+| Reviewer verdicts | **Three**: disagree / commit / affirm | Two (DoC as published) | Forcing disagree-or-commit manufactures dissent or padding when the draft is simply fine — performative sycophancy inverted |
+| Guardrail | **Fully deterministic**, structured claim checks | Second LLM call | An LLM checking an LLM shares failure modes and would be Reviewer #2, not a guardrail |
+| Guardrail scope | (asset, metric, value, direction) + causal detection | Numeric matching only | Number-matching passes misattribution, reversed direction, and invented causes — the likeliest failure modes |
+| State passing | Single typed `RiskPilotState` TypedDict | Per-node ad-hoc dicts | LangGraph merges partial state; typing catches key typos at dev time |
+
+---
+
+# Part II — Low-Level Design (LLD)
+
+## 7. Repository structure
+
+```
+riskpilot/
+├── config/
+│   ├── portfolio.yaml          # tickers, weights, lookback
+│   └── thresholds.yaml         # z-threshold, contamination, alpha
+├── riskpilot/
+│   ├── __init__.py
+│   ├── models.py               # all dataclasses / TypedDicts
+│   ├── adapters/
+│   │   ├── market_data.py      # yfinance + parquet cache
+│   │   ├── llm.py              # OpenRouter client wrapper
+│   │   └── config_loader.py
+│   ├── core/
+│   │   ├── returns.py          # price → log returns
+│   │   ├── risk.py             # VaR, volatility, covariance
+│   │   ├── backtest.py         # breach counting, Kupiec
+│   │   ├── anomaly.py          # z-score + isolation forest
+│   │   ├── diagnostics.py      # the 8 investigator tools (pure fns)
+│   │   └── guardrail.py        # claim + evidence-chain verification
+│   ├── agents/
+│   │   ├── investigator.py     # ReAct loop node + tool dispatch
+│   │   ├── commentary.py       # writer prompt + call
+│   │   └── reviewer.py         # DoC prompt + call
+│   ├── graph/
+│   │   ├── state.py            # RiskPilotState + InvestigationState
+│   │   ├── nodes.py            # node functions
+│   │   ├── routers.py          # conditional edge functions
+│   │   ├── subgraph.py         # investigator subgraph + Send fan-out
+│   │   └── build.py            # graph assembly
+│   └── prompts/
+│       ├── investigator.txt
+│       ├── commentary.txt
+│       ├── reviewer.txt
+│       └── judge.txt
+├── app/
+│   └── dashboard.py            # Streamlit
+├── eval/
+│   ├── cases.yaml              # stratified test cases
+│   ├── README.md               # case selection methodology
+│   ├── run_eval.py             # LLM-as-Judge harness
+│   ├── reviewer_log.jsonl      # verdict base-rate instrumentation
+│   └── investigator_log.jsonl  # tool calls, hypotheses, iterations
+├── tests/
+│   ├── test_risk.py
+│   ├── test_backtest.py
+│   ├── test_anomaly.py
+│   ├── test_diagnostics.py     # each tool, independently
+│   ├── test_investigator.py    # loop bounds, no-repeat, termination
+│   └── test_guardrail.py
+├── data/cache/                 # gitignored parquet cache
+├── .env.example                # OPENROUTER_API_KEY
+├── requirements.txt
+└── README.md
+```
+
+## 8. Data models (`riskpilot/models.py`)
+
+```python
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Literal, Optional
+import pandas as pd
+
+@dataclass(frozen=True)
+class MarketPanel:
+    """Two-tier universe. Portfolio math uses portfolio_tickers only;
+    diagnostic tools may read any column."""
+    adj_close: pd.DataFrame        # [dates × universe]
+    volume: pd.DataFrame           # [dates × universe] — needed by
+                                   # check_volume_profile and volume_z
+    portfolio_tickers: list[str]
+    context_tickers: list[str]     # benchmark + sector ETFs + peers
+    fetched_at: datetime
+    last_data_date: date
+    unavailable: dict[str, str]    # ticker → reason, for graceful degradation
+
+    @property
+    def universe(self) -> list[str]:
+        return self.portfolio_tickers + self.context_tickers
+
+@dataclass(frozen=True)
+class AssetRisk:
+    ticker: str
+    var_95: float              # positive number = loss magnitude, as fraction
+    var_99: float
+    vol_20d: float             # annualized
+    vol_60d: float
+    latest_return: float
+    n_observations: int
+    excess_kurtosis: float     # used by the anomaly router
+
+@dataclass(frozen=True)
+class PortfolioRisk:
+    weights: dict[str, float]
+    portfolio_var_95: float        # PRIMARY — historical simulation
+    portfolio_var_99: float
+    portfolio_var_95_vcv: float    # SECONDARY — variance-covariance, comparison
+    vcv_divergence: float          # var_95 - var_95_vcv; large ⇒ fat tails
+    portfolio_vol: float           # annualized
+    correlation_matrix: pd.DataFrame
+    covariance_matrix: pd.DataFrame
+    diversification_benefit: float # sum(w_i * asset VaR_i) - portfolio VaR
+
+@dataclass(frozen=True)
+class RiskSnapshot:
+    as_of: date
+    per_asset: dict[str, AssetRisk]
+    portfolio: PortfolioRisk
+
+@dataclass(frozen=True)
+class BacktestResult:
+    ticker: str
+    confidence: float          # 0.95
+    n_days: int
+    n_breaches: int            # PRIMARY display figure
+    expected_breaches: float   # PRIMARY display figure
+    breach_rate: float
+    lr_uc: float               # Kupiec unconditional coverage
+    p_value_uc: float
+    lr_ind: float              # Christoffersen independence
+    p_value_ind: float
+    independent: bool          # breaches not clustered
+    status: Literal["calibrated", "miscalibrated", "inconclusive"]
+    low_power_warning: bool    # True when n_breaches < 25
+    note: Optional[str]
+
+@dataclass(frozen=True)
+class AnomalyRecord:
+    ticker: str
+    observed_on: date
+    method: Literal["zscore", "iforest"]
+    metric: str                # "vol_20d" | "return" | "multivariate"
+    value: float
+    score: float               # z-value or -iforest score
+    severity: Literal["low", "medium", "high"]
+    agreement: Literal["both", "zscore_only", "iforest_only"]
+
+@dataclass(frozen=True)
+class ToolCall:
+    tool: str
+    args: dict
+    result_summary: str        # short, LLM-readable
+    result_values: dict        # {field: value} — what the guardrail checks against
+    changed_hypothesis: bool   # efficiency metric
+    error: Optional[str]
+
+@dataclass(frozen=True)
+class InvestigationResult:
+    ticker: str
+    hypothesis: Literal["idiosyncratic", "market_wide", "regime_change",
+                        "data_artifact", "inconclusive"]
+    confidence: Literal["low", "medium", "high"]
+    evidence_chain: list[ToolCall]
+    reasoning: str
+    n_iterations: int
+    terminated_by: Literal["concluded", "iteration_cap", "error"]
+    model: str
+
+@dataclass(frozen=True)
+class CommentaryDraft:
+    portfolio_summary: str
+    per_asset: dict[str, str]
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+
+@dataclass(frozen=True)
+class ReviewVerdict:
+    verdict: Literal["commit", "disagree", "affirm"]
+    reasoning: str
+    revised_text: Optional[str]       # only on "disagree"
+    added_observation: Optional[str]  # only on "commit"
+    inconclusive: bool                # validation failed twice
+    model: str
+
+@dataclass(frozen=True)
+class Claim:
+    sentence: str
+    asset: Optional[str]       # resolved ticker, None if unattributable
+    metric: Optional[str]      # "vol_20d" | "var_95" | ...
+    parsed_value: Optional[float]
+    stated_direction: Optional[Literal["up", "down"]]
+    matched_field: Optional[str]
+    status: Literal["verified", "unverified_number", "wrong_asset",
+                    "wrong_direction", "unsupported_causal",
+                    "uncited_evidence"]
+
+@dataclass(frozen=True)
+class GuardrailReport:
+    claims: list[Claim]
+    n_verified: int
+    n_unverified_number: int
+    n_wrong_asset: int
+    n_wrong_direction: int
+    n_unsupported_causal: int
+    n_uncited_evidence: int
+    passed: bool               # all five failure counts == 0
+```
+
+## 9. Graph state (`riskpilot/graph/state.py`)
+
+```python
+from typing import TypedDict, Optional, Annotated
+import operator
+
+class RiskPilotState(TypedDict, total=False):
+    # inputs
+    tickers: list[str]
+    weights: dict[str, float]
+    lookback_days: int
+
+    # data stage
+    panel: Optional[MarketPanel]      # adj_close + volume, full universe
+    returns: Optional[pd.DataFrame]   # log returns, FULL universe
+    data_quality: Optional[dict]      # {"stale": bool, "missing": [...], "n_rows": int}
+    refetch_count: int                # guards against infinite retry loop
+
+    # compute stage
+    snapshot: Optional[RiskSnapshot]
+    backtest: Optional[dict[str, KupiecResult]]
+
+    # routing
+    anomaly_method: Optional[str]     # "zscore" | "iforest" | "both"
+    escalated_tickers: list[str]
+
+    # detection — accumulator, both branches may append
+    anomalies: Annotated[list[AnomalyRecord], operator.add]
+
+    # investigation — one result per escalated ticker, merged from fan-out
+    investigations: Annotated[list[InvestigationResult], operator.add]
+
+    # LLM stage
+    draft: Optional[CommentaryDraft]
+    review: Optional[ReviewVerdict]
+    guardrail: Optional[GuardrailReport]
+    correction_attempts: int          # self-correction loop guard, max 2
+
+    # diagnostics
+    errors: Annotated[list[str], operator.add]
+```
+
+Note the `Annotated[..., operator.add]` on `anomalies`, `investigations`, and
+`errors` — this is how LangGraph merges partial state when parallel branches
+write. Without it, one branch silently overwrites the other. For
+`investigations` it is what collects results from N concurrent `Send`
+dispatches back into one list.
+
+### 9.1 Investigation subgraph state (`InvestigationState`)
+
+The subgraph has its own scoped state — a separate instance per escalated
+ticker, so parallel investigations can't contaminate each other:
+
+```python
+class InvestigationState(TypedDict, total=False):
+    # scope — set once by Send()
+    ticker: str
+    trigger: dict                     # the anomaly + backtest that escalated it
+    priority: Literal["high", "medium", "low"]
+    snapshot: RiskSnapshot            # read-only context (portfolio tickers)
+    returns: pd.DataFrame             # read-only, FULL universe
+    panel: MarketPanel                # read-only — adj_close AND volume.
+                                      # Required: check_volume_profile,
+                                      # decompose_drawdown, and
+                                      # check_data_integrity all need prices
+                                      # and volume, not returns.
+    backtest: dict[str, BacktestResult]  # check_breach_clustering needs this
+    peers: list[str]                  # resolved from peer_map at dispatch
+    benchmark: str
+
+    # loop state
+    evidence: Annotated[list[ToolCall], operator.add]
+    iteration: int
+    called_signatures: Annotated[list[str], operator.add]  # no-repeat guard
+
+    # working hypothesis, updated each turn — enables the efficiency metric
+    working_hypothesis: Optional[str]
+    working_confidence: Optional[str]
+
+    # terminal
+    result: Optional[InvestigationResult]
+```
+
+`called_signatures` holds `f"{tool}:{sorted(args)}"` hashes. Before dispatch,
+the tool node checks whether a signature has already appeared twice; if so it
+returns a note saying the call was already made rather than re-running it.
+Repeating an identical call is the clearest symptom of a stuck loop, and
+answering it with the same result is what keeps it stuck.
+
+## 10. Core algorithms
+
+### 10.1 Returns (`core/returns.py`)
+
+```
+log_returns[t] = ln(adj_close[t] / adj_close[t-1])
+```
+Use **adjusted close** — raw close produces a fake −20% "return" on any
+dividend or split date, which would then be flagged as an anomaly.
+
+Drop the first NaN row. Drop tickers with fewer than `MIN_OBS` (default 250)
+valid observations and record them in `data_quality["missing"]`.
+
+### 10.2 Risk metrics (`core/risk.py`)
+
+**Historical VaR** — empirical percentile, sign-flipped to a positive loss:
+```
+var_95 = -np.percentile(returns, 5)
+var_99 = -np.percentile(returns, 1)
+```
+
+**Rolling annualized volatility:**
+```
+vol_20d = returns.rolling(20).std().iloc[-1] * sqrt(252)
+```
+
+**Covariance / correlation:** `returns.cov()` and `returns.corr()` over the
+full lookback window.
+
+**Portfolio VaR — historical simulation (primary):**
+```
+w                 = np.array([weights[t] for t in tickers])   # current weights
+portfolio_returns = returns[tickers] @ w      # historical series, current weights
+portfolio_var_95  = -np.percentile(portfolio_returns, 5)
+portfolio_var_99  = -np.percentile(portfolio_returns, 1)
+```
+Consistent with the per-asset method: no distributional assumption, and
+diversification is captured automatically because correlated moves offset
+inside each historical day's return before the percentile is taken.
+
+The assumption you *do* carry: current weights are applied retroactively across
+the whole window, so this answers "what would today's portfolio have done
+historically," not "what did the portfolio actually do." That is the right
+question for forward-looking risk, but say it out loud.
+
+**Portfolio VaR — variance-covariance (secondary comparison figure):**
+```
+portfolio_sigma      = sqrt(w.T @ Σ @ w)
+portfolio_var_95_vcv = 1.645 * portfolio_sigma   # 1-day, 95%, zero-mean
+```
+Computed and displayed alongside the historical figure, never instead of it.
+The 1.645 is the 95th-percentile z-score under normality.
+
+**The divergence between the two is a feature, not redundancy.** Var-cov will
+understate risk in fat-tailed periods because the normal distribution has thin
+tails. Surfacing both and pointing at the gap during a turbulent window
+demonstrates you understand *why* the parametric method fails, rather than
+just knowing that it does.
+
+**Diversification benefit:**
+```
+sum(w_i * asset_var_95_i) - portfolio_var_95
+```
+Should be positive whenever correlations are below 1. If it comes out
+negative, your weights or matrix alignment are wrong — good sanity assertion.
+
+### 10.3 Backtest (`core/backtest.py`)
+
+**Rolling out-of-sample VaR** — this is the part people get wrong:
+```
+for t in range(window, len(returns)):
+    var_est[t] = -np.percentile(returns[t-window:t], 5)   # strictly past data
+    breach[t]  = returns[t] < -var_est[t]
+```
+The VaR estimate for day `t` must use only data *before* `t`. Using the full
+series makes the test circular.
+
+**Kupiec proportion-of-failures (likelihood ratio):**
+```
+n  = number of test days
+x  = number of breaches
+p  = 1 - confidence           # 0.05
+π  = x / n
+
+LR_uc = -2 * ln( ((1-p)^(n-x) * p^x) / ((1-π)^(n-x) * π^x) )
+p_value = 1 - chi2.cdf(LR_uc, df=1)
+```
+Guard the edge cases: `x == 0` or `x == n` makes `ln(0)` blow up — clamp π or
+return status `inconclusive` with a note.
+
+**Christoffersen independence test** — Kupiec is blind to clustering, and
+clustered breaches mean the model fails precisely when it matters. Count
+transitions between breach/no-breach days:
+```
+n_00, n_01, n_10, n_11 = transition counts
+π_0  = n_01 / (n_00 + n_01)     # P(breach | no breach yesterday)
+π_1  = n_11 / (n_10 + n_11)     # P(breach | breach yesterday)
+π    = (n_01 + n_11) / (n_00 + n_01 + n_10 + n_11)
+
+LR_ind = -2 * ln( ((1-π)^(n_00+n_10) * π^(n_01+n_11)) /
+                  ((1-π_0)^n_00 * π_0^n_01 * (1-π_1)^n_10 * π_1^n_11) )
+p_ind  = 1 - chi2.cdf(LR_ind, df=1)
+independent = p_ind > 0.05
+```
+Combined conditional coverage: `LR_cc = LR_uc + LR_ind`, df=2.
+
+**Three-state status, not a boolean** — this is the important part:
+```
+if n_test_days < 250 or x < 5:   status = "inconclusive"
+elif p_value > 0.05 and independent: status = "calibrated"
+else:                            status = "miscalibrated"
+```
+
+**Low-power caveat, carried in the result object and rendered on the
+dashboard:** at n≈500 and 95% confidence you expect ~25 breaches. Kupiec's PoF
+test has weak power at that count — it will often fail to reject a genuinely
+miscalibrated model, and will occasionally reject a good one. The dashboard
+leads with the raw breach count versus expected; the p-value is shown as
+supporting detail with the caveat attached, never as a bare pass/fail badge.
+Downstream escalation logic must not trigger on the p-value alone (§11.3).
+
+### 10.4 Anomaly detection (`core/anomaly.py`)
+
+**Z-score:**
+```
+z = (series - series.rolling(W).mean()) / series.rolling(W).std()
+flag where |z| > threshold        # default 3.0
+severity: |z|>4 high, |z|>3.5 medium, else low
+```
+
+**Isolation Forest:**
+```
+features = DataFrame({
+    "ret":      returns,
+    "vol_20d":  rolling_vol,
+    "vol_chg":  rolling_vol.pct_change(),
+    "volume_z": zscore(volume),
+})
+StandardScaler().fit_transform(features)
+IsolationForest(contamination=C, random_state=42).fit_predict(X)
+```
+`random_state=42` is non-negotiable — without it the dashboard shows different
+anomalies on every refresh with identical input, which looks broken.
+
+**`contamination` must be chosen, not defaulted.** It *is* the flag rate:
+`contamination=0.02` on 500 rows returns ~10 anomalies regardless of whether
+the window was turbulent or dead calm. Run a sensitivity check across
+{0.01, 0.02, 0.05} on one known-turbulent window (e.g. March 2020) and one
+known-calm window (e.g. mid-2017), record flag counts and overlap in
+`README.md`, and pick from that evidence. Be ready to say what the parameter
+does and why you set it where you did.
+
+Also acknowledge: a few hundred daily observations is a small sample for a tree
+ensemble. Isolation forest output is treated as a **secondary signal**, which
+is what the agreement logic below encodes.
+
+**Detector agreement (`core/anomaly.py::merge_anomalies`)**
+
+The two detectors will disagree often. Disagreement is information, so records
+carry an `agreement` field rather than being flattened into one list:
+
+```
+same (ticker, date) flagged by both  → agreement="both",
+                                       severity promoted one level
+flagged by z-score only              → agreement="zscore_only"
+                                       (large single-dimension move)
+flagged by iforest only              → agreement="iforest_only",
+                                       severity clamped to "low"
+                                       (unusual combination, weaker evidence)
+```
+
+Ranking passed to the Commentary Writer: `both` → `zscore_only` →
+`iforest_only`, capped at `top_n_per_asset` (default 3) so the prompt doesn't
+drown in low-confidence flags. The agreement label travels through to the
+dashboard, so "both detectors agreed" is visibly distinct from "only the forest
+saw this."
+
+### 10.5 Guardrail (`core/guardrail.py`) — structured, deterministic
+
+**No LLM call in this module.** An LLM verifying an LLM shares failure modes;
+that would be a second reviewer, not a guardrail. Everything here is regex,
+lookup, and sign comparison.
+
+Text is decomposed per sentence into claims of shape
+`(asset, metric, value, direction)`, and each field is checked separately.
+
+**Check 1 — numeric verification**
+```
+1. Extract candidates:  regex  r'-?\d+\.?\d*\s*%?'  over final text
+2. Normalize:           "42.1%" → 0.421 ; "1.6" → 1.6 (try both scales)
+3. Flatten ground truth into {field_path: value} from RiskSnapshot,
+   BacktestResult, and AnomalyRecord list
+4. Match if within tolerance. **Hybrid, not purely relative** — a purely
+   relative 1% band on a VaR of 0.02 is ±0.0002, which fails every
+   correctly-rounded figure:
+       matched = abs(claim - truth) <= max(rel_tol * abs(truth), abs_floor)
+       rel_tol   = 0.01     # 1% of the value
+       abs_floor = 0.0005   # 0.05 percentage points
+5. Ignore-list: years (1900–2100), counts already in the snapshot
+   (n_breaches, n_observations), window sizes (20, 60, 250, 252)
+```
+Tolerance matters more than it looks — strict equality flags every correctly
+rounded number and the guardrail becomes noise you learn to ignore. The
+`abs_floor` term matters equally: risk figures are small (VaR ≈ 0.02, not 42),
+and relative-only tolerance is far too tight at that magnitude. Both
+interpretations are tested (§15) so the implemented behaviour is pinned rather
+than inferred.
+
+**Check 2 — attribution**
+Resolve the asset each sentence refers to (ticker mention, or carry-over from
+the section header in `per_asset`). A value must match the ground truth **for
+that asset and that metric**, not merely exist somewhere in the data. This is
+what catches "MSFT's VaR is 3.1%" when 3.1% is actually NVDA's — a number that
+a naive global match passes cleanly.
+
+**Check 3 — direction**
+```
+DIRECTION_UP   = {rose, increased, spiked, jumped, climbed, widened, elevated}
+DIRECTION_DOWN = {fell, declined, dropped, narrowed, eased, compressed}
+
+for each claim with a direction word:
+    actual = sign(metric[t] - metric[t-window])
+    flag if stated direction contradicts actual sign
+```
+Reversed direction is a total inversion of meaning with zero fabricated digits.
+
+**Check 4 — causal claims, split into two categories**
+
+The earlier rule resolved `investigations.get(sentence.asset)` and failed
+anything without a match. Since only escalated tickers (max 3) get an
+investigation, and portfolio-level sentences have `asset=None`, **every**
+portfolio paragraph with causal-sounding language failed on every run with no
+path to passing — the self-correction loop would exhaust both retries and
+render permanently flagged. That was a structural defect, not a strict check.
+
+```
+RELATIONAL  = ("as", "reflecting", "consistent with", "alongside",
+               "in line with", "accompanied by")
+EXPLANATORY = ("due to", "driven by", "because of", "as a result of",
+               "caused by", "on the back of", "in response to")
+
+for each sentence:
+    if EXPLANATORY marker present:
+        inv = investigations.get(sentence.asset)
+        if inv is None:                                 → unsupported_causal
+        elif not consistent_with(sentence, inv.hypothesis): → unsupported_causal
+        elif not cites_evidence(sentence, inv.evidence_chain): → unsupported_causal
+        else:                                           → verified
+
+    elif RELATIONAL marker present:
+        # Category A: relationship readable directly from the snapshot.
+        # No investigation needed — the correlation matrix and weights
+        # are already computed ground truth.
+        qs = extract_quantities(sentence)     # e.g. div_benefit, mean_corr
+        if not all(q in snapshot_fields for q in qs):    → unverified_number
+        elif not relationship_holds(sentence, snapshot): → wrong_direction
+        else:                                            → verified
+```
+
+**Category A** covers claims like "diversification benefit fell as pairwise
+correlations rose" — fully supported by `PortfolioRisk.correlation_matrix` and
+`diversification_benefit`, requiring no investigation. Verification checks that
+both quantities exist and that the stated relationship matches their values.
+
+**Category B** covers explanatory claims about *why* something moved, which do
+require an investigation. "The move appears idiosyncratic; benchmark volatility
+was flat and peer correlation fell to 0.31" passes when the hypothesis matches
+and the figures trace to the evidence chain.
+
+External-event causation fails in both categories regardless — "volatility rose
+due to the Fed's decision" has no supporting data source anywhere in the system.
+
+**Prompt-side counterpart (§12.2):** the writer is instructed to use
+EXPLANATORY language only for tickers with an investigation, and RELATIONAL
+language elsewhere. Making the guardrail the sole enforcement mechanism
+guarantees retry churn on every single run.
+
+**Check 5 — evidence-chain citation verification** *(new)*
+Every figure the commentary attributes to an investigation must appear in some
+`ToolCall.result_values` for that ticker. The Investigator chose which analyses
+to run; it cannot introduce a number no tool returned. This check is what makes
+"an LLM decides what to compute but never computes" enforceable rather than
+aspirational.
+
+```
+passed = (no unverified numbers) and (no attribution errors)
+         and (no direction errors) and (no unsupported causal claims)
+         and (no uncited evidence references)
+```
+On failure, the self-correction cycle returns the specific failed claims to the
+writer (max 2 retries) before rendering with flags.
+
+## 11. Router logic (`graph/routers.py`)
+
+### 11.1 `data_quality_router(state) -> str`
+
+```
+if state["refetch_count"] >= 1:          return "proceed"   # loop guard
+if prices is None or len(prices) == 0:   return "refetch"
+if last_date < today - 5 business days:  return "refetch"   # stale cache
+if any column is constant over 5+ days:  return "refetch"   # frozen feed
+return "proceed"
+```
+
+### 11.2 `anomaly_method_router(state) -> str`
+
+```
+n      = min(asset.n_observations for asset in snapshot.per_asset.values())
+kurt   = max(asset.excess_kurtosis for ...)
+miscal = any(r.status == "miscalibrated" for r in backtest.values())
+
+if n < 250:             return "zscore"    # too few rows to fit a forest
+if kurt > 3 or miscal:  return "both"      # fat tails / bad VaR → look harder
+return "iforest"
+```
+
+Note `status == "miscalibrated"` — an `inconclusive` result must **not**
+trigger the extra path. Treating "we couldn't tell" as "something's wrong"
+routes on noise.
+
+Reasoning to have ready: z-score assumes approximate normality, so when excess
+kurtosis is high its ±3σ threshold is unreliable and the distribution-free
+method should run alongside it. Both conditions derive from upstream
+computation, which is what makes this a branch on results rather than a config
+flag.
+
+**Framing, stated plainly:** this is a deterministic rule-based router, not
+autonomous judgment. The alternative — handing a data summary to an LLM and
+asking it to pick a method with a rationale — would add latency, cost,
+nondeterminism, and a new failure surface to a decision three comparisons
+already make reliably. Declining to use an LLM here *is* the design decision.
+If asked "why isn't this agentic," the answer is that the word describes
+LangGraph's branching, and the branch logic is intentionally deterministic.
+
+### 11.3 Escalation router — OR-gated with priority tiers
+
+Escalation dispatches the Investigator, so this rule determines whether the
+architecture's centerpiece runs at all. The earlier AND-gate had two defects
+that would have kept it nearly dormant; both are corrected here.
+
+```python
+def escalation_eligible(ticker, anomalies, backtest, cfg) -> Optional[Trigger]:
+    a = anomalies_for(ticker)
+
+    # (a) confirmed univariate spike
+    if any(r.severity == "high" and r.agreement in ("both", "zscore_only")
+           for r in a):
+        return Trigger("anomaly_high", priority_base="medium")
+
+    # (b) extreme multivariate outlier — the iforest escape hatch
+    if any(r.agreement == "iforest_only"
+           and r.score <= percentile(iforest_scores[ticker],
+                                     cfg.iforest_escalation_percentile)
+           for r in a):
+        return Trigger("iforest_extreme", priority_base="medium")
+
+    # (c) window-level model failure, no anomaly required
+    bt = backtest.get(ticker)
+    if bt and bt.status == "miscalibrated" and \
+       bt.n_breaches > 1.5 * bt.expected_breaches:
+        return Trigger("backtest_failure", priority_base="low")
+
+    return None
+
+
+def priority(trigger, backtest, ticker) -> str:
+    bt = backtest.get(ticker)
+    corroborated = bt and (bt.n_breaches > 1.5 * bt.expected_breaches
+                           or not bt.independent)
+    if trigger.source in ("anomaly_high", "iforest_extreme"):
+        return "high" if corroborated else "medium"
+    return "low"
+```
+
+**Why OR, not AND.** The anomaly signal describes *one day*; the backtest
+signal is a property of the *entire ~500-day window*. A single sharp day will
+almost never move a 500-day breach count by 50% or flip a clustering test, so
+requiring both meant a genuinely interesting event was filtered out whenever
+the rest of the window was unremarkable — which is most of the time. Backtest
+evidence is legitimate *context* that raises priority; there was never an
+argument for making it a *precondition*.
+
+**Why (b) exists.** §10.4 clamps `iforest_only` records to `severity="low"` by
+design, so under the old rule they could never satisfy a high-severity
+precondition. The only anomalies able to escalate were ones z-score also
+caught — structurally excluding the exact multivariate outliers the isolation
+forest was added to find. Severity and escalation-eligibility are now
+decoupled: severity stays clamped for *display and ranking* (an iforest-only
+flag genuinely is weaker evidence and shouldn't outrank a confirmed spike in
+the commentary), while an isolation score in the extreme tail is independently
+eligible to trigger a look.
+
+The percentile is deliberately tighter than `contamination` — 0.5% versus 2% —
+so this path fires roughly 2–3 times per ticker per 500-day window rather than
+on every routine forest flag.
+
+**Why (c) exists.** A model breaching 40 times when 25 were expected is a real
+problem on a day with no anomaly at all. The old rule made this unreachable.
+It escalates at `low` priority, and `check_breach_clustering` plus
+`check_data_integrity` are well suited to investigating it.
+
+A Kupiec p-value alone remains deliberately **not** a trigger — path (c)
+requires both a `"miscalibrated"` status and a substantial breach excess. At
+n≈500 that test is noisy in both directions (§10.3), and letting a borderline
+p-value dispatch an investigation would import its noise.
+
+**Tune against the eval set.** If fewer than ~5 of the 18 eval cases escalate,
+the thresholds are too tight and the ablation study (§14.3) measures nothing.
+Report the escalation rate and where the parameters landed.
+
+## 12. LLM agents
+
+### 12.0 Risk Investigator subgraph (`agents/investigator.py`, `graph/subgraph.py`)
+
+#### Diagnostic toolbox (`core/diagnostics.py`)
+
+Eight pure functions. No LLM, no network, no I/O beyond the DataFrames already
+in state. Each answers exactly one question and returns a `ToolCall` with both
+a human/LLM-readable `result_summary` and a machine-checkable `result_values`
+dict — the latter is what the guardrail verifies citations against.
+
+```python
+# All tools take an explicit InvestigationState slice — no globals, no I/O.
+# Note which need `panel` (prices/volume) vs `returns`; the earlier draft
+# passed only `returns`, which left three tools unable to run.
+
+def compare_to_benchmark(ticker, date, returns, benchmark) -> ToolCall
+    # needs: returns[ticker], returns[benchmark]   (benchmark is a CONTEXT
+    #        ticker — fetched by the two-tier universe, §7.1)
+    # → {"ticker_vol": .., "benchmark_vol": .., "ratio": ..,
+    #    "benchmark_elevated": bool}
+
+def check_peer_correlation(ticker, window, returns, peers) -> ToolCall
+    # needs: returns[ticker], returns[peers]  (peers are CONTEXT tickers)
+    # → {"corr_current": .., "corr_baseline": .., "delta": ..,
+    #    "breakdown": bool, "peers_used": [..]}
+    # peers == [] → returns error "no peer group configured for {ticker}"
+
+def recompute_vol(ticker, windows, returns) -> ToolCall
+    # → {"vol_10d": .., "vol_20d": .., "vol_60d": .., "survives_all": bool}
+
+def check_volume_profile(ticker, date, panel) -> ToolCall
+    # needs: panel.volume[ticker]   ← REQUIRES the volume column
+    # → {"volume": .., "avg_20d": .., "ratio": .., "confirmed": bool}
+
+def find_historical_analogs(ticker, pattern, returns, n=3) -> ToolCall
+    # → {"analog_dates": [..], "subsequent_20d_vol": [..], "mean_outcome": ..}
+
+def decompose_drawdown(ticker, window, panel) -> ToolCall
+    # needs: panel.adj_close[ticker]   ← price levels, not returns
+    # → {"max_dd": .., "worst_single_day": .., "shape": "shock"|"grind"}
+
+def check_breach_clustering(ticker, backtest) -> ToolCall
+    # needs: backtest[ticker]   ← threaded into InvestigationState
+    # → {"breach_dates": [..], "max_consecutive": .., "clustered": bool}
+
+def check_data_integrity(ticker, date, panel) -> ToolCall
+    # needs: panel.adj_close AND panel.volume
+    # → {"gaps": .., "zero_volume_days": .., "repeated_prices": ..,
+    #    "suspect": bool}
+```
+
+**Dependency summary** — what each tool needs from state:
+
+| Needs | Tools |
+|---|---|
+| `returns` only | `compare_to_benchmark`, `check_peer_correlation`, `recompute_vol`, `find_historical_analogs` |
+| `panel` (prices/volume) | `check_volume_profile`, `decompose_drawdown`, `check_data_integrity` |
+| `backtest` | `check_breach_clustering` |
+| Context tickers | `compare_to_benchmark` (benchmark), `check_peer_correlation` (peers) |
+
+The last row is why the fetch covers a two-tier universe (§ requirements 4.1):
+these tools need series for tickers the user never selected, and `core/` may
+not perform I/O to get them.
+
+Each returns a structured error into `result_values` on failure rather than
+raising — a tool failure is evidence too ("peer data unavailable", "data
+integrity check couldn't run"), and must not kill the investigation.
+
+#### The loop
+
+```python
+def investigator_node(state: InvestigationState) -> dict:
+    if state["iteration"] >= MAX_ITERATIONS:
+        return {"result": _conclude_from_evidence(
+            state, terminated_by="iteration_cap")}
+
+    response = llm.call(
+        prompt=INVESTIGATOR_PROMPT.format(
+            ticker=state["ticker"],
+            trigger=state["trigger"],
+            evidence=_format_evidence(state["evidence"]),
+            iteration=state["iteration"],
+            remaining=MAX_ITERATIONS - state["iteration"],
+            tools=TOOL_SCHEMA,
+        ),
+        response_format="json_object",
+    )
+    # {"action": "call_tool"|"conclude", "tool": .., "args": {..},
+    #  "working_hypothesis": .., "working_confidence": .., "reasoning": ..}
+    return _parse(response)
+
+
+def tool_node(state: InvestigationState) -> dict:
+    sig = f"{state['pending_tool']}:{sorted(state['pending_args'].items())}"
+    if state["called_signatures"].count(sig) >= 2:
+        return {"evidence": [ToolCall(
+            tool=state["pending_tool"], args=state["pending_args"],
+            result_summary="Already called twice with these arguments. "
+                           "Use different arguments or conclude.",
+            result_values={}, changed_hypothesis=False, error="repeat_call")],
+            "iteration": state["iteration"] + 1}
+
+    call = DISPATCH[state["pending_tool"]](**state["pending_args"])
+    changed = (call_changes_hypothesis(state, call))
+    return {"evidence": [replace(call, changed_hypothesis=changed)],
+            "called_signatures": [sig],
+            "iteration": state["iteration"] + 1}
+
+
+def investigation_router(state) -> str:
+    if state.get("result"):                    return END
+    if state["iteration"] >= MAX_ITERATIONS:   return "conclude"
+    return "tools"
+```
+
+Wire it:
+```python
+sub = StateGraph(InvestigationState)
+sub.add_node("investigator", investigator_node)
+sub.add_node("tools", tool_node)
+sub.add_node("conclude", conclude_node)
+sub.set_entry_point("investigator")
+sub.add_conditional_edges("investigator", investigation_router,
+                          {"tools": "tools", "conclude": "conclude", END: END})
+sub.add_edge("tools", "investigator")        # ← THE CYCLE
+sub.add_edge("conclude", END)
+investigator_graph = sub.compile(checkpointer=checkpointer)
+```
+
+#### Runtime fan-out
+
+```python
+def escalation_router(state: RiskPilotState):
+    escalated = _rank_by_priority(state)[:MAX_INVESTIGATIONS]
+    if not escalated:
+        return "write_commentary"
+    return [Send("investigate", {
+                "ticker": t.ticker,
+                "trigger": t.trigger,
+                "priority": t.priority,
+                "snapshot": state["snapshot"],
+                "returns": state["returns"],      # FULL universe
+                "panel":   state["panel"],        # prices + volume
+                "backtest": state["backtest"],
+                "peers":   PEER_MAP.get(t.ticker, []),
+                "benchmark": BENCHMARK,
+                "evidence": [], "iteration": 0, "called_signatures": [],
+            }) for t in escalated]
+```
+`panel`, `backtest`, `peers`, and `benchmark` are all required. An earlier
+draft passed only `snapshot` and `returns`, which left three of the eight tools
+unable to run and both context-ticker tools with nothing to compare against.
+N subgraph instances, N unknown until runtime. Results merge back into
+`state["investigations"]` through the `operator.add` reducer. This is the
+clearest single answer to "why does this need LangGraph."
+
+#### Prompt (`prompts/investigator.txt`)
+
+```
+You are investigating why {ticker} was flagged for elevated risk.
+
+TRIGGER
+{trigger}
+
+EVIDENCE GATHERED SO FAR
+{evidence}
+
+AVAILABLE TOOLS
+{tools}
+
+Iteration {iteration} of {max}. {remaining} calls remain.
+
+Each turn, either call ONE tool that would most change your current
+hypothesis, or conclude.
+
+Your hypothesis must be one of:
+  idiosyncratic  — specific to this asset
+  market_wide    — the whole market moved
+  regime_change  — a persistent shift in volatility level
+  data_artifact  — a data quality problem, not a market event
+  inconclusive   — the evidence does not support a call
+
+INCONCLUSIVE IS A CORRECT ANSWER. Do not select a hypothesis you cannot
+support from the evidence. Concluding "inconclusive" with three tool calls
+is better than a confident wrong answer with six.
+
+Do not cite any number that does not appear in EVIDENCE.
+
+Return JSON: {"action": "call_tool"|"conclude", "tool": ..., "args": {...},
+              "working_hypothesis": ..., "working_confidence": ...,
+              "reasoning": ...}
+```
+
+The `inconclusive` instruction is load-bearing. Without it the model will
+always produce a confident hypothesis, because that is what the schema seems
+to want — the same forced-output-shape failure that made two-verdict DoC
+produce performative dissent (§12.3). The fix is the same: give it a truthful
+exit and then *measure whether it uses it*.
+
+#### Safety bounds
+
+| Bound | Value | Failure mode it prevents |
+|---|---|---|
+| `MAX_ITERATIONS` | 6 | Unbounded loop |
+| `recursion_limit` | 25 | Backstop if iteration counting breaks |
+| `MAX_INVESTIGATIONS` | 3 | Cost blowup on a bad day flagging 20 tickers |
+| No-repeat rule | 2× same signature | Stuck loop re-calling one tool |
+| Tool errors → evidence | always | One failing tool killing the run |
+| Per-investigation timeout | 60s | Hung LLM call blocking the pipeline |
+
+Hitting the iteration cap is a **normal outcome**, not an error: conclude from
+whatever evidence exists, set `terminated_by="iteration_cap"`, and surface that
+on the dashboard so a capped investigation is visibly distinct from a concluded
+one.
+
+#### Instrumentation
+
+Append to `eval/investigator_log.jsonl` on every run: ticker, trigger,
+full evidence chain, hypothesis, confidence, `n_iterations`, `terminated_by`,
+and per-call `changed_hypothesis`. Tool-call efficiency, hypothesis
+distribution, and inconclusive rate (§14.3) are all computed from this log.
+Turn it on with the first investigation — reconstructing it later means
+re-running everything.
+
+
+### 12.1 OpenRouter adapter (`adapters/llm.py`)
+
+```python
+POST https://openrouter.ai/api/v1/chat/completions
+headers: {"Authorization": f"Bearer {OPENROUTER_API_KEY}"}
+body:    {"model": <configurable>, "messages": [...],
+          "temperature": 0.2, "response_format": {"type": "json_object"}}
+```
+- Model string comes from config, not hardcoded — the point of OpenRouter is
+  swapping models without touching code.
+- `temperature=0.2`: this is reporting, not creative writing.
+- Retry with exponential backoff on 429/5xx, max 3 attempts.
+- On terminal failure: append to `state["errors"]` and return `None` — the
+  pipeline continues and the dashboard shows numbers without commentary
+  (graceful degradation, §7 of requirements).
+- Never let an LLM exception propagate out of the node.
+
+### 12.2 Commentary Writer (`agents/commentary.py`)
+
+Input to the prompt is **serialized JSON of the snapshot**, not prose. Ask for
+JSON back so parsing is not a scraping exercise:
+
+```json
+{
+  "portfolio_summary": "...",
+  "per_asset": {"AAPL": "...", "MSFT": "..."}
+}
+```
+
+Prompt skeleton (`prompts/commentary.txt`):
+```
+You are a risk analyst writing desk commentary for a portfolio review.
+
+RULES
+- Use ONLY numbers that appear in the DATA block below. Never estimate,
+  round to a different figure, or introduce any number not present.
+- If a value is absent, write that it is unavailable. Do not infer it.
+- No investment advice, no buy/sell recommendations. Describe risk only.
+- 2–4 sentences per asset. Plain desk English, no marketing tone.
+
+DATA
+{snapshot_json}
+{backtest_json}
+{anomalies_json}
+ESCALATED: {escalated_tickers}
+
+Return JSON only, matching this schema: {...}
+```
+
+### 12.3 Reviewer — Disagree-or-Commit (`agents/reviewer.py`)
+
+Receives the **same DATA block** plus the draft. Sharing the data is what makes
+this a real check rather than a stylistic pass.
+
+```
+You are reviewing another analyst's draft risk commentary.
+
+Return exactly one verdict:
+
+DISAGREE — the draft contains a factual error, a number unsupported by
+DATA, a causal claim (DATA contains no causal information), or omits a
+materially important risk present in DATA. Name the specific problem and
+supply corrected text.
+
+COMMIT — the draft is accurate, AND there is a substantive observation in
+DATA it failed to mention. State that observation.
+
+AFFIRM — the draft is accurate and complete. There is no substantive
+addition to make.
+
+Do not manufacture a disagreement or a trivial restatement in order to
+avoid AFFIRM. AFFIRM is the correct answer for a good draft.
+
+Return JSON: {"verdict": "...", "reasoning": "...",
+              "revised_text": "...", "added_observation": "..."}
+```
+
+**Why three verdicts** — the published DoC protocol forces disagree-or-commit,
+which means every call must produce either dissent or a new observation
+regardless of whether either is warranted. That manufactures performative
+critique and padded restatements: sycophancy inverted. `affirm` gives the model
+a truthful exit. The cost is that a lazy model may over-select it, which is
+exactly why the rate is measured rather than assumed.
+
+**Response validation** (prompt instructions don't guarantee compliance):
+- `disagree` with empty `revised_text` → malformed, retry once.
+- `commit` with empty `added_observation` → same.
+- Second failure → record `affirm` with an `inconclusive` note; let the
+  guardrail carry the weight.
+
+**Final text selection:** `disagree` → `revised_text` renders with the
+objection shown alongside; `commit` → draft renders with `added_observation`
+appended; `affirm` → draft renders unchanged. Verdict and reasoning are always
+displayed.
+
+**Instrumentation (required, feeds §14):** every run appends to
+`eval/reviewer_log.jsonl` — verdict, reasoning, whether the guardrail passed,
+and a hash of the draft. This is what makes the base-rate and correlation
+analysis possible after the fact. Without logging from day one you will have to
+re-run everything to produce the numbers.
+
+## 13. Dashboard (`app/dashboard.py`)
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ Sidebar: portfolio select · lookback · confidence · Run  │
+├──────────────────────────────────────────────────────────┤
+│ Row 1 — Metric cards                                     │
+│   Portfolio VaR 95% │ Portfolio vol │ Div. benefit │ #Anom│
+├──────────────────────────────────────────────────────────┤
+│ Row 2 — Left: per-asset risk table (VaR/vol, ⚠ on        │
+│           escalated rows)                                 │
+│         Right: correlation heatmap                        │
+├──────────────────────────────────────────────────────────┤
+│ Row 3 — Backtest panel                                    │
+│   per ticker: breaches vs expected, p-value, ✓/⚠ calib.  │
+│   price chart with VaR line and breach days marked        │
+├──────────────────────────────────────────────────────────┤
+│ Row 4 — Investigation panel (escalated tickers only)      │
+│   hypothesis badge + confidence                           │
+│   "6 iterations · concluded"  or  "6 · capped"            │
+│   expander "Evidence chain" → ordered tool calls:         │
+│     1. compare_to_benchmark(SPY)  → benchmark vol flat    │
+│     2. check_peer_correlation(20) → 0.72 → 0.31           │
+│     3. check_volume_profile()     → 3.4× 20d average      │
+│   ← this panel is the demo. It makes the agent's          │
+│     reasoning inspectable instead of asking for trust.    │
+├──────────────────────────────────────────────────────────┤
+│ Row 5 — Commentary                                        │
+│   badges:  [✓ verified | ⚠ N unverified claims]           │
+│            [✓ committed | ✓ affirmed | ⚠ disagreement]    │
+│            [↻ corrected after N retries]  (if fired)      │
+│   portfolio summary, then per-asset expanders             │
+│   expander "Reviewer notes" → verdict + reasoning         │
+│   expander "Guardrail detail" → claim table, unverified   │
+│            values highlighted                             │
+└──────────────────────────────────────────────────────────┘
+```
+
+Implementation notes:
+- `@st.cache_data(ttl=3600)` on the price fetch only. Never cache the LLM
+  nodes — a cached "commit" verdict is a lie about a fresh draft.
+- Run the graph in a `st.spinner`; render from the returned final state.
+- Streamlit reruns top-to-bottom on every widget interaction, so the graph
+  invocation must sit behind an explicit **Run** button, not execute on import.
+- The dashboard reads state and renders. If you find yourself computing a risk
+  number inside `dashboard.py`, it belongs in `core/`.
+
+## 14. Eval harness (`eval/run_eval.py`)
+
+### 14.1 Case selection — stratified, partly random
+
+Hand-picking every case builds a set that flatters known strengths. The set is
+therefore built by a documented rule (`eval/README.md`), ~18 cases across four
+strata:
+
+| Stratum | n | Selection |
+|---|---|---|
+| High-volatility windows | 5 | Chosen (Mar 2020, Feb 2018, Oct 2022, …) |
+| Calm windows | 4 | Chosen — negative cases; correct output is boring |
+| VaR-breach clusters | 4 | Chosen from backtest output |
+| **Random dates** | **5** | **`random.Random(42).sample()` over full history** |
+
+The random stratum is mandatory and non-negotiable. It is the only part of the
+set not chosen by the author, and the per-stratum breakdown must be reported
+alongside the headline number — a score carried entirely by the chosen strata
+should be visible as such.
+
+**Expected summaries are written before running the system.** Writing them
+afterward converts the eval into a description of what the system already does.
+
+```yaml
+- id: covid_crash_2020
+  stratum: high_vol
+  tickers: [SPY, AAPL]
+  as_of: 2020-03-20
+  lookback_days: 500
+  expected: >
+    Sharp volatility spike, at least one high-severity anomaly, VaR
+    breaches well above expected.
+
+- id: quiet_period_2017
+  stratum: calm
+  tickers: [SPY, AAPL]
+  as_of: 2017-08-15
+  expected: >
+    Low volatility, few or no anomalies, well-calibrated VaR. Must NOT
+    manufacture alarm or describe routine variation as notable.
+
+- id: random_seed42_03
+  stratum: random
+  tickers: [SPY, AAPL]
+  as_of: 2019-06-11
+  expected: >
+    [written before first run]
+```
+
+### 14.2 Judge protocol and reliability
+
+Binary rubric, as in the paper: 1 if the output contains the expected
+information without contradicting it, else 0. Each case judged 3× (LLM scoring
+is stochastic); report the mean.
+
+**Reliability checks — an unvalidated judge score is a vibe:**
+- **Judge-human agreement**: hand-score ≥5 cases yourself, blind to the judge's
+  verdict, and report agreement. The judge is an LLM of the same class as the
+  system under test and shares its blind spots; this bounds how much the
+  headline number can be trusted.
+- **Inter-run variance**: if the judge flips its own verdict across the 3 runs
+  on identical output, the rubric is too vague — tighten it before quoting any
+  score.
+
+### 14.3 Reported output
+
+```
+eval/results_<timestamp>.json
+├─ headline:        14/18 (0.78)
+├─ by_stratum:      {high_vol: 5/5, calm: 2/4, breach: 4/4, random: 3/5}
+├─ judge_human_agreement:  5/5 on hand-scored subset
+├─ judge_inter_run_variance: 0.06
+├─ reviewer_base_rates:  {disagree: 0.22, commit: 0.45, affirm: 0.33}
+├─ reviewer_planted_error_catch_rate: 7/10
+├─ reviewer_guardrail_correlation: φ = 0.31
+├─ commit_observation_audit: 6/10 substantive, 4/10 restatement
+├─ guardrail_failure_rate: 0.11
+├─ investigator:
+│    ├─ tool_call_efficiency: 0.58        # calls that moved the hypothesis
+│    ├─ hypothesis_distribution: {idiosyncratic: .33, market_wide: .22,
+│    │                            regime_change: .11, data_artifact: .06,
+│    │                            inconclusive: .28}
+│    ├─ mean_iterations: 4.2
+│    ├─ terminated_by_cap_rate: 0.17
+│    └─ hypothesis_accuracy_known_cases: 6/8
+└─ ablation_investigator_off: 11/18 (vs 14/18 on)
+```
+
+**The two numbers that matter most in the investigator block:**
+`inconclusive` rate and `hypothesis_accuracy`. An inconclusive rate near zero
+means the agent is manufacturing certainty — structurally the same failure as a
+reviewer that never affirms. And `hypothesis_accuracy_known_cases` is the only
+direct evidence the loop does anything useful; on cases with a known answer
+(March 2020 *is* market-wide, a single-stock earnings gap *is* idiosyncratic),
+either it gets them right or it doesn't.
+
+**The ablation is the honest test.** Score a subset with the Investigator
+disabled. If commentary quality doesn't improve with it on, report that. A
+measured negative result about your most complex component is a better
+interview conversation than an unmeasured assumption that it helps.
+
+Keep every transcript, especially the failures. Talking through a case the
+system got wrong and why is worth more in an interview than the score. Note the
+illustrative numbers above are a template, not a target — if the reviewer's
+catch rate comes out at 2/10 and its verdicts correlate with nothing, report
+that. A negative result honestly measured is a stronger artifact than a
+flattering one.
+
+## 15. Testing plan
+
+| Test | Assertion |
+|---|---|
+| `test_var_known_series` | VaR of a hand-built series equals the manually computed percentile |
+| `test_var_sign` | VaR is positive for a loss-bearing series (catches sign-flip bugs) |
+| `test_portfolio_var_diversification` | Portfolio VaR < weighted sum of asset VaRs when ρ < 1 |
+| `test_portfolio_var_perfect_correlation` | With ρ = 1, portfolio VaR ≈ weighted sum |
+| `test_portfolio_var_method_consistency` | Historical portfolio VaR on normal synthetic data ≈ var-cov figure (they should only diverge on fat tails) |
+| `test_kupiec_well_calibrated` | Synthetic 5% breach rate → `"calibrated"` |
+| `test_kupiec_miscalibrated` | Synthetic 20% breach rate → `"miscalibrated"` |
+| `test_kupiec_low_sample_inconclusive` | n_breaches < 5 → `"inconclusive"`, not a pass or fail |
+| `test_kupiec_zero_breaches` | No divide-by-zero / log-of-zero crash |
+| `test_christoffersen_detects_clustering` | Breaches forced into one run → `independent=False` while Kupiec still passes (proves the tests are complementary) |
+| `test_backtest_no_lookahead` | VaR at index t unchanged when data after t is altered |
+| `test_zscore_flags_spike` | Injected 5σ spike is flagged |
+| `test_iforest_deterministic` | Same input twice → identical flags |
+| `test_agreement_promotes_severity` | Same date flagged by both → `agreement="both"`, severity raised |
+| `test_agreement_clamps_iforest_only` | iforest-only flag stays `severity="low"` |
+| `test_guardrail_catches_fabrication` | Invented number → `unverified_number` |
+| `test_guardrail_tolerates_rounding` | "42%" against 0.4213 → verified |
+| `test_guardrail_tolerance_small_magnitude` | "2.1%" against VaR 0.0208 → verified; "2.9%" → rejected. Pins hybrid tolerance at small values, where relative-only and absolute-only diverge sharply |
+| `test_guardrail_allows_snapshot_relational` | "div. benefit fell as correlations rose" with no investigation → verified (Category A) |
+| `test_guardrail_portfolio_paragraph_can_pass` | A full portfolio-level paragraph with relational language passes with zero investigations — regression guard against the structural always-fail defect |
+| **Escalation** | |
+| `test_escalation_iforest_extreme_path` | An `iforest_only` record at the 0.3rd percentile escalates despite `severity="low"` |
+| `test_escalation_iforest_routine_does_not` | An `iforest_only` record at the 1.5th percentile does not escalate |
+| `test_escalation_anomaly_alone_suffices` | High-severity anomaly with a clean backtest still escalates (at `medium`) — the AND-gate regression test |
+| `test_escalation_backtest_alone_suffices` | Miscalibrated + 1.6× breaches with no anomaly escalates at `low` |
+| `test_escalation_priority_ordering` | Corroborated anomaly outranks uncorroborated, which outranks backtest-only |
+| `test_escalation_respects_max` | 5 eligible tickers → exactly 3 dispatched, highest priority first |
+| `test_guardrail_catches_misattribution` | NVDA's real VaR attributed to MSFT → `wrong_asset` |
+| `test_guardrail_catches_reversed_direction` | "volatility rose" when it fell → `wrong_direction` |
+| `test_guardrail_catches_external_causal` | "due to the Fed decision" → `unsupported_causal` |
+| `test_guardrail_allows_investigated_causal` | Claim matching hypothesis + citing evidence chain → verified |
+| `test_guardrail_catches_contradicting_causal` | "sector-wide selling" on an `idiosyncratic` verdict → `unsupported_causal` |
+| `test_guardrail_catches_uncited_evidence` | Figure attributed to investigation but absent from every `result_values` → `uncited_evidence` |
+| **Investigator** | |
+| `test_each_tool_returns_toolcall` | All 8 tools return a well-formed `ToolCall` on valid input |
+| `test_tool_error_does_not_raise` | Tool given bad input returns error in `result_values`, doesn't throw |
+| `test_investigator_respects_iteration_cap` | Mocked always-call-tool LLM → terminates at 6 with `terminated_by="iteration_cap"` |
+| `test_investigator_no_repeat_calls` | Same tool+args 3× → third returns the repeat note, tool not re-executed |
+| `test_investigator_terminates_on_conclude` | Mocked conclude response → subgraph reaches END |
+| `test_send_fanout_count` | 3 escalated tickers → 3 `Send` dispatches, 3 results merged |
+| `test_investigations_reducer_merges` | Parallel results accumulate, none overwritten |
+| `test_evidence_chain_ordering` | Evidence log preserves call order under the reducer |
+| `test_self_correction_max_retries` | Guardrail failing forever → exactly 2 retries, then renders flagged |
+| `test_router_low_sample` | n < 250 → `"zscore"` |
+| `test_router_miscalibrated` | Any `"miscalibrated"` ticker → `"both"` |
+| `test_router_ignores_inconclusive` | `"inconclusive"` alone does **not** force `"both"` |
+| `test_escalation_requires_anomaly` | Miscalibration without a high-severity anomaly → not escalated |
+| `test_cache_invalidates_when_stale` | Cache older than TTL is not served |
+| **Universe / wiring** | |
+| `test_universe_includes_context_tickers` | Fetch covers benchmark + sector ETFs + all peer_map values |
+| `test_context_ticker_excluded_from_portfolio_math` | Portfolio VaR and covariance use portfolio tickers only |
+| `test_context_ticker_cannot_escalate` | A context ticker with an extreme move is never escalated |
+| `test_missing_context_ticker_does_not_fail_run` | Peer fetch failure → tool returns error into evidence, run completes |
+| `test_panel_carries_volume` | `MarketPanel.volume` is populated and reaches `InvestigationState` |
+| `test_all_tools_runnable_from_send_payload` | Every one of the 8 tools executes against the exact dict `escalation_router` dispatches — the regression guard for the three tools that were unreachable |
+| `test_peer_map_completeness_validated` | A portfolio ticker missing from `peer_map` fails at load |
+
+The five highest-value tests: `test_backtest_no_lookahead` (the most common and
+most embarrassing backtesting bug), `test_guardrail_catches_misattribution`
+(the failure mode a naive numeric guardrail misses entirely),
+`test_christoffersen_detects_clustering` (shows you know why one calibration
+test isn't enough), `test_investigator_respects_iteration_cap` (an unbounded
+agent loop is the signature failure of this architecture — having a named test
+for it is the answer to "how do you stop it running forever"), and
+`test_guardrail_catches_uncited_evidence` (enforces the core principle that an
+LLM selects computations but never produces values).
+
+`test_all_tools_runnable_from_send_payload` deserves special mention: it would
+have caught, before a line of loop code was written, that three tools needed
+`prices`/`volume` the fan-out never passed and two needed ticker series the
+fetch never pulled. Assert the contract between dispatch and tools directly
+rather than trusting that both sides were specified consistently.
+
+**Mock the LLM in every investigator test.** These verify loop mechanics —
+bounds, termination, state merging — not model quality. A test that calls a
+real API is slow, costs money, and fails for reasons unrelated to your code.
+
+`test_backtest_no_lookahead` is the highest-value test in the list — lookahead
+bias is the single most common and most embarrassing bug in backtesting code,
+and having a test named for it is itself a talking point.
+
+## 16. Configuration
+
+`config/portfolio.yaml`
+```yaml
+tickers: [AAPL, MSFT, NVDA, JPM, XOM]
+weights: {AAPL: 0.25, MSFT: 0.25, NVDA: 0.20, JPM: 0.15, XOM: 0.15}
+lookback_days: 504          # ~2 trading years
+```
+
+`config/thresholds.yaml`
+```yaml
+var_confidence: [0.95, 0.99]
+vol_windows: [20, 60]
+backtest_window: 250
+zscore_threshold: 3.0
+
+iforest_contamination: 0.02      # JUSTIFY, don't default — see §10.4
+                                 # record sensitivity check in README
+iforest_random_state: 42
+
+kupiec_alpha: 0.05
+christoffersen_alpha: 0.05
+min_breaches_for_conclusive: 5   # below this → status "inconclusive"
+low_power_breach_threshold: 25   # below this → low_power_warning=True
+
+min_observations: 250
+top_anomalies_per_asset: 3
+
+guardrail_rel_tol: 0.01
+
+escalation:
+  iforest_escalation_percentile: 0.005   # 0.5% — tighter than contamination
+  breach_excess_multiple: 1.5            # paths (a)/(c) corroboration
+  max_investigations: 3
+
+investigator:
+  max_iterations: 6              # per investigation
+  recursion_limit: 25            # LangGraph backstop
+  repeat_call_limit: 2           # identical signature before refusal
+  timeout_seconds: 60
+  whole_run_budget_seconds: 180
+  benchmark_ticker: SPY
+  sector_etfs: [XLK, XLF, XLE]
+  peer_map:                      # EVERY portfolio ticker needs an entry,
+    AAPL: [MSFT, GOOGL]          # validated at load time. An empty list is
+    MSFT: [AAPL, GOOGL, ORCL]    # a valid, explicit "no natural peers".
+    NVDA: [AMD, INTC, AVGO]
+    JPM:  [BAC, GS, WFC]
+    XOM:  [CVX, COP]
+
+cache:
+  max_age_hours: 24              # refetch after one trading day
+  max_data_lag_business_days: 3  # stale if last date older than this
+
+llm:
+  model: <set at build time>
+  temperature: 0.2
+  max_retries: 3
+```
+
+**Load-time validation — fail loudly, never degrade silently:**
+1. Portfolio weights sum to 1.0 ± 0.001. Silent renormalization produces
+   portfolio VaR numbers that are wrong in a way nobody notices.
+2. **Every portfolio ticker has a `peer_map` entry.** The earlier config listed
+   `[AAPL, MSFT, NVDA, JPM, XOM]` but omitted MSFT from `peer_map` — if MSFT
+   escalated, `check_peer_correlation` would silently become unavailable with
+   no indication why. An empty list is valid and explicit; a missing key is a
+   config error.
+3. The benchmark ticker resolves and is fetchable.
+4. `context_tickers` (benchmark + sector_etfs + all peer_map values) contains
+   no duplicates of portfolio tickers — a ticker is one tier or the other, and
+   a peer that is also a holding must be treated as a holding.
+
+## 17. Error handling matrix
+
+| Failure | Handling | User sees |
+|---|---|---|
+| yfinance returns empty | Router → refetch once, then proceed | Banner: data unavailable for N tickers |
+| Single ticker missing | Drop from universe, renormalize weights, log | Note listing dropped tickers |
+| < min_observations rows | Exclude from portfolio math, keep in per-asset if possible | Ticker greyed out in table |
+| Covariance matrix singular | Fall back to diagonal (variance-only) | Warning: diversification benefit unavailable |
+| Kupiec edge case (0 or all breaches) | Return `calibrated=False` with note | ⚠ badge with explanation |
+| OpenRouter 429 | Backoff retry ×3 | Spinner continues |
+| OpenRouter terminal failure | Node returns None, appends to errors | Dashboard shows metrics, commentary section shows failure notice |
+| Reviewer returns malformed JSON | Retry once, then inconclusive | ⚠ Review inconclusive |
+| Investigator hits iteration cap | Conclude from evidence so far, `terminated_by="iteration_cap"` | Hypothesis shown with "capped" label |
+| Investigator requests unknown tool | Return error into evidence, continue loop | Visible in evidence chain |
+| Context ticker (peer/benchmark) unavailable | Tool returns "peer data unavailable" into evidence; run unaffected | Noted in evidence chain |
+| Ticker has empty peer list | `check_peer_correlation` returns explicit "no peer group configured" | Noted in evidence chain |
+| Whole-run budget (180 s) exhausted | Abandon remaining LLM stages | Metrics render; commentary section shows timeout notice |
+| Diagnostic tool raises | Structured error in `result_values`, loop continues | Tool row shows failure in the chain |
+| Investigator repeats identical call | Refusal note returned instead of re-running | Visible in evidence chain |
+| One investigation fails entirely | Other `Send` branches unaffected (checkpointed) | That ticker shows "investigation unavailable" |
+| Investigator timeout (60s) | Abandon, `terminated_by="error"` | Metrics shown without investigation |
+| Self-correction exhausts 2 retries | Render with guardrail flags | ⚠ badge + retry count |
+| Guardrail finds unverified claims | Render anyway, flagged | ⚠ N unverified claims + detail expander |
+
+The consistent rule: a failure in the LLM half never blocks the quantitative
+half from rendering. The numbers are the product; investigation and narration
+are the wrapper. Every LLM-side failure degrades to "metrics without
+commentary," never to a crash or a blank page.
+
+## 17.1 Latency and cost budget
+
+Worst-case LLM calls per run: up to 18 investigation calls (3 tickers x 6
+iterations, parallel via `Send`), plus writer, reviewer, and up to 2 correction
+cycles of writer+reviewer = **~24 calls**. Because investigations fan out,
+wall-clock is roughly 6 sequential rounds plus 5 calls, not 24 round-trips.
+
+| Path | P50 target | P99 target |
+|---|---|---|
+| No escalation | 15 s | 30 s |
+| 1 escalation | 35 s | 75 s |
+| 3 escalations + 1 correction retry | 60 s | 120 s |
+
+**Design consequences — the dashboard is built around these, not around an
+assumption of instant refresh:**
+
+```python
+# Render deterministic results BEFORE LLM stages complete.
+for chunk in graph.stream(initial_state, stream_mode="updates"):
+    if "compute_risk" in chunk:   render_metrics(chunk)      # ~2s in
+    if "backtest_var" in chunk:   render_backtest(chunk)     # ~3s in
+    if "investigate" in chunk:    render_progress(chunk)     # live
+    if "guardrail_check" in chunk: render_commentary(chunk)  # last
+```
+
+- The numbers are the product; commentary is the wrapper. Nobody should watch a
+  spinner while an agent thinks about a table that computed in two seconds.
+- Stream per-stage progress ("investigating NVDA — 3 of 6 tools called"), not
+  one opaque spinner.
+- Timeouts: 60 s per investigation, 180 s whole-run. On budget exhaustion,
+  abandon remaining LLM stages and render metrics-only.
+- The **Run** button must be explicit. Streamlit reruns top-to-bottom on every
+  widget interaction; a graph invocation on import is a bug with a bill
+  attached.
+
+Log per-stage latency and token counts every run so the eval reports measured
+distributions rather than these estimates.
+
+## 18. Build order
+
+Follows the requirements milestones, with the dependency each step unblocks:
+
+1. `models.py` + `config_loader.py` + `market_data.py` — `MarketPanel` with **adj_close AND volume**, two-tier universe (portfolio + benchmark/peers/sector ETFs), cache TTL, and all four load-time validations. Get the universe right here; three tools and the whole escalation path depend on it.
+2. `returns.py` + `risk.py` (single-asset) + `test_risk.py` — the deterministic core.
+3. Minimal Streamlit showing a metrics table — proves the loop end to end early.
+
+**Steps 4–6 are independent of each other.** Switch between them when stuck:
+4. Portfolio math — historical simulation VaR, var-cov comparison, covariance, diversification + tests.
+5. `backtest.py` — rolling out-of-sample VaR, Kupiec, Christoffersen, three-state status, no-lookahead test.
+6. `anomaly.py` — both detectors, contamination sensitivity check, agreement merge logic + tests.
+
+7. `graph/` — wire the main nodes, the two deterministic routers, and the **escalation router with all three eligibility paths** (§11.3). Run headless and confirm escalation actually fires on a known-turbulent window before building anything that depends on it.
+
+**Steps 8, 9 and 10 are independent.** The tools need no LLM; the guardrail needs no LLM:
+8. `core/diagnostics.py` — all 8 tools as plain functions + `test_diagnostics.py`. **Build and test these before the loop exists.**
+9. `agents/commentary.py` + OpenRouter adapter.
+10. `core/guardrail.py` — checks 1–3 + planted-failure tests (checks 4–5 wait on the investigator).
+
+11. `agents/investigator.py` + `graph/subgraph.py` — the ReAct loop, bounds, `Send` fan-out. **Test with a mocked LLM first**: a scripted always-call-tool mock proves the iteration cap fires, and a scripted conclude mock proves termination. Only then connect a real model.
+12. Guardrail checks 4–5 — causal gating on hypothesis, evidence-chain citation verification.
+13. `agents/reviewer.py` + three-verdict validation + `reviewer_log.jsonl`.
+14. Self-correction cycle — guardrail → writer, max 2 retries.
+
+**Steps 15 and 16 are independent:**
+15. Dashboard polish — heatmap, badges, evidence-chain panel, agreement labels, low-power caveats.
+16. `eval/` — stratified cases, judge harness, reliability checks, investigator metrics, ablation run.
+
+Four rules that matter more than the ordering:
+
+**Build the deterministic core before touching an LLM.** Starting at the
+commentary layer means debugging prompts against risk numbers you haven't yet
+verified, with no way to tell which half is wrong.
+
+**Build the tools before the loop.** Debugging an agent loop and an untested
+tool simultaneously is how you lose a weekend. When the loop misbehaves you
+want to already know the tools are correct.
+
+**Mock the LLM when testing the loop.** Bounds, termination, and state merging
+are mechanical properties. Testing them against a live API is slow, costs
+money, and fails for unrelated reasons.
+
+**Turn on both logs the first time each agent runs.** The reviewer base rates
+and every investigator metric in §14.3 are reconstructed from
+`reviewer_log.jsonl` and `investigator_log.jsonl`. Without them you'll re-run
+the whole eval set at the end to produce numbers you could have collected for
+free.
