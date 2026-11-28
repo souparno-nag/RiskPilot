@@ -66,15 +66,19 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 **Done when:** `from riskpilot.models import *` imports cleanly; no logic yet.
 
 ### T1.2 Market data adapter — two-tier universe
-- [~] `adapters/market_data.py` returning `MarketPanel`
-- [ ] Resolve `universe = portfolio ∪ {benchmark} ∪ sector_etfs ∪ ⋃ peer_map.values()`
-- [ ] Fetch **`adj_close` AND `volume`** — three tools and the iforest `volume_z` feature need volume
-- [ ] Fetch `lookback_days + backtest_window` trading days, so the backtest has warm-up history before the lookback window
-- [ ] Parquet cache with `fetched_at` + `last_data_date`
-- [ ] **`as_of` support**: return only rows dated ≤ `as_of` (default today); every date rule measures from `as_of`, never the clock
-- [ ] TTL invalidation: live runs — fetch > 24h old, or last data date > 3 business days behind `as_of`; historical runs — valid if the cache covers the window ending at `as_of`
-- [ ] Context-ticker failures populate `unavailable` and **never raise**
-- [ ] Tests: `test_universe_includes_context_tickers`, `test_cache_invalidates_when_stale`, `test_panel_carries_volume`, `test_missing_context_ticker_does_not_fail_run`, `test_as_of_truncates_future_rows`, `test_historical_run_not_flagged_stale`
+- [x] `adapters/market_data.py` returning `MarketPanel`
+- [x] Resolve `universe = portfolio ∪ {benchmark} ∪ sector_etfs ∪ ⋃ peer_map.values()`
+- [x] Fetch **`adj_close` AND `volume`** — three tools and the iforest `volume_z` feature need volume
+- [x] Fetch `lookback_days + backtest_window` trading days, so the backtest has warm-up history before the lookback window
+  > Note: fetches one extra price row (755) so *returns* cover exactly 250 + 504 days. Documented in Design §10.0.
+- [x] Parquet cache with `fetched_at` + `last_data_date`
+- [x] **`as_of` support**: return only rows dated ≤ `as_of` (default today); every date rule measures from `as_of`, never the clock
+- [x] TTL invalidation: live runs — fetch > 24h old, or last data date > 3 business days behind `as_of`; historical runs — valid if the cache covers the window ending at `as_of`
+- [x] Context-ticker failures populate `unavailable` and **never raise**
+- [x] Tests: `test_universe_includes_context_tickers`, `test_cache_invalidates_when_stale`, `test_panel_carries_volume`, `test_missing_context_ticker_does_not_fail_run`, `test_as_of_truncates_future_rows`, `test_historical_run_not_flagged_stale`
+  > Note: these cover the adapter half of each §15 assertion. The halves that need later code are left for those tasks: the router verdict in `test_historical_run_not_flagged_stale` (T3.1), the tool's error result in `test_missing_context_ticker_does_not_fail_run` (T4.1), and volume reaching `InvestigationState` in `test_panel_carries_volume` (T5.2). Tests are in `tests/test_market_data.py`, all offline with a fake downloader.
+
+> Done-when checked 2026-11-29 against real yfinance data: the example portfolio requested exactly the 19 tickers (755 × 19 adj_close and volume, no NaNs, nothing unavailable); a second fetch was served from cache; deleting `NVDA.parquet` refetched only NVDA. A historical `as_of=2020-03-20` fetch also returned 755 rows ending on that date.
 
 **Done when:** fetching the example portfolio pulls exactly 19 tickers (5 holdings + SPY + 3 sector ETFs + 10 peers not already held: GOOGL, ORCL, AMD, INTC, AVGO, BAC, GS, WFC, CVX, COP) and a deleted cache file triggers a refetch.
 
@@ -160,6 +164,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
 - [ ] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers; `"abort"` if a holding is still missing after the refetch)
 - [ ] Test: `test_missing_portfolio_ticker_aborts_run`
+  > Note from T1.2: extend `test_historical_run_not_flagged_stale` to assert the router returns `"proceed"`. Use `market_data.is_stale` / `business_days_behind` so the router and the cache share one staleness rule.
 - [ ] `anomaly_method_router` — two outputs, `"zscore"` (near-normal or low sample) and `"both"` (fat tails or miscalibrated); must **not** branch on `inconclusive`
 - [ ] `fat_tail_kurtosis` tuned on the eval set so the router actually splits cases
 - [ ] Tests: `test_router_low_sample`, `test_router_near_normal_zscore`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`
@@ -197,6 +202,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] Structured errors into `result_values` — **never raise**
 - [ ] Empty peer list → explicit "no peer group configured"
 - [ ] Tests: `test_each_tool_returns_toolcall`, `test_tool_error_does_not_raise`
+  > Note from T1.2: extend `test_missing_context_ticker_does_not_fail_run` so a peer missing from the panel (absent column + `panel.unavailable` entry) yields a "peer data unavailable" error result.
 
 **Done when:** all 8 run against a real fetched panel and return well-formed results.
 
@@ -239,6 +245,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] Payload includes `ticker`, `trigger`, `priority`, `snapshot`, `returns`, **`panel`**, **`backtest`**, **`peers`**, **`benchmark`**
 - [ ] `investigate` is a **wrapper node** that invokes the subgraph and returns only `{"investigations": [result]}`. Adding the compiled subgraph directly writes `snapshot`/`returns`/`panel`/`backtest` back from every branch, which raises `InvalidUpdateError` with ≥2 parallel branches
 - [ ] Results merge into `state["investigations"]` via reducer
+  > Note from T1.2: extend `test_panel_carries_volume` to assert `panel.volume` reaches the `Send` payload.
 - [ ] Tests: `test_send_fanout_count`, `test_investigations_reducer_merges`, `test_parallel_investigations_no_update_conflict`, `test_escalated_tickers_populated`, `test_all_tools_runnable_from_send_payload` ⭐
 
 **Done when:** `test_all_tools_runnable_from_send_payload` passes — every tool executes against the exact dict the router dispatches.

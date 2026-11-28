@@ -17,8 +17,9 @@ same commit, or ask. Never let the two silently disagree.
 
 ## Current state
 
-As of 2026-11-29, Phase 0 is done (T0.1 repo skeleton, T0.2 config loader)
-and the next task is T1.1 (`models.py`). `tasks.md` is authoritative: if this
+As of 2026-11-29, Phase 0 (T0.1 repo skeleton, T0.2 config loader), T1.1
+(`models.py`) and T1.2 (market data adapter) are done, and the next task is
+T1.3 (`core/returns.py`). `tasks.md` is authoritative: if this
 line disagrees with it, trust `tasks.md` and fix this line.
 
 What's in place and expected by later tasks:
@@ -30,6 +31,12 @@ What's in place and expected by later tasks:
   `universe` already resolved, and raise `ConfigError` listing every problem.
 - **Benchmark probe:** validation 3 calls yfinance by default. In tests,
   always pass `benchmark_probe=` a fake so nothing touches the network.
+- **Market data:** `riskpilot.adapters.market_data.fetch_panel(cfg, as_of=...)`
+  returns a `MarketPanel` (design §10.0). In tests, always pass
+  `downloader=` a fake and `cache_dir=tmp_path` (see
+  `tests/test_market_data.py`). Missing tickers are absent columns plus a
+  `panel.unavailable` entry, never an exception. Use `is_stale` /
+  `business_days_behind` from that module for staleness rules.
 - **`llm.model` is `null`.** The OpenRouter model hasn't been chosen. Ask the
   user before the LLM adapter task needs it.
 

@@ -572,6 +572,46 @@ answering it with the same result is what keeps it stuck.
 
 ## 10. Core algorithms
 
+### 10.0 Market data (`adapters/market_data.py`)
+
+`fetch_panel(cfg, *, as_of=None, refresh=False, cache_dir, downloader, clock)
+-> MarketPanel`. `as_of` falls back to `cfg.portfolio.as_of`, then today.
+`refresh=True` bypasses the cache (the router's single refetch, §11.1).
+`downloader(tickers, start, end) -> {ticker: frame[adj_close, volume]}` and
+`clock` are injectable so tests never touch the network.
+
+- **Universe:** `cfg.universe` (holdings, then the resolved context tier, §16).
+- **Window:** `lookback_days + backtest_window + 1` price rows ending at
+  `as_of` (504 + 250 + 1 = 755). The extra row is consumed by the first log
+  return, so returns hold exactly `backtest_window` warm-up days plus
+  `lookback_days` test days, which `test_backtest_test_period_spans_lookback`
+  relies on.
+- **Point in time:** no row is dated after `as_of`.
+- **Cache:** one parquet file per ticker in `data/cache/`, with `fetched_at`,
+  `last_data_date` and the requested date range in the file's metadata. Every
+  cache hit logs the data's age.
+  - *Live run* (`as_of` is today): invalid if the fetch is older than
+    `cache.max_age_hours`, or the ticker's last data date is more than
+    `cache.max_data_lag_business_days` behind `as_of`.
+  - *Historical run*: valid if the cached fetch covered the whole window
+    ending at `as_of` and was made after `as_of` (so that day's bar was
+    final). Fetch age is irrelevant.
+  - In both, a cache whose range starts after the window's start is invalid.
+    A refetch requests the union of the needed and the cached range, so live
+    and historical runs don't keep evicting each other's history.
+  - "Business days behind" counts weekdays in `[last_data_date, as_of)`
+    (`business_days_behind`, `is_stale`); §11.1 uses the same helpers.
+- **Failures never raise.** A ticker that fails to download, or has no rows
+  on or before `as_of`, is left out of `adj_close`/`volume` and recorded in
+  `unavailable` with a reason. `portfolio_tickers`/`context_tickers` stay the
+  configured tiers; a column's absence plus its `unavailable` entry is the
+  signal. For a context ticker that is graceful degradation; for a holding it
+  is what `data_quality_router` refetches on and then aborts on.
+- **`last_data_date`** is the *stalest holding's* last priced date, which is
+  what §11.1's staleness rule checks (context tickers are exempt). With no
+  holding present it falls back to the latest date of any ticker.
+  **`fetched_at`** is the oldest fetch among the served tickers.
+
 ### 10.1 Returns (`core/returns.py`)
 
 ```
