@@ -630,7 +630,9 @@ Three checks, in order of cost:
 2. **Attribution and direction verification** (deterministic). For each
    extracted claim, confirm the value belongs to the named asset and metric,
    and that any directional word (rose/fell/spiked/declined/widened/narrowed)
-   agrees with the sign of the actual change in the data. Catches
+   agrees with the sign of the actual change in the data — each metric's
+   change over `direction_lag_days` (default 20), which the risk snapshot
+   must therefore carry alongside the current value. Catches
    misattribution and reversed direction — the two most likely failure modes
    that a numeric check misses.
 3. **Causal-claim verification** (deterministic pattern match, not an LLM).

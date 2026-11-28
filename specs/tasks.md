@@ -90,8 +90,9 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 ### T2.1 Single-asset risk
 - [ ] `core/risk.py`: historical VaR (95/99), rolling vol (20/60d annualized), excess kurtosis
+- [ ] `AssetRisk.change`: signed change of each metric vs `direction_lag_days` earlier (ground truth for direction claims)
 - [ ] **Portfolio tickers only** — context tickers are never in the snapshot
-- [ ] Tests: `test_var_known_series`, `test_var_sign`
+- [ ] Tests: `test_var_known_series`, `test_var_sign`, `test_snapshot_change_matches_recompute`
 
 **Done when:** VaR on a hand-built series equals the manually computed percentile.
 
@@ -107,7 +108,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ### T2.3 Portfolio risk
 - [ ] Historical simulation portfolio VaR (**primary**): current weights applied to historical returns, then empirical percentile
 - [ ] Variance-covariance VaR (**secondary comparison figure**) + `vcv_divergence`
-- [ ] Correlation and covariance matrices, `diversification_benefit`
+- [ ] Correlation and covariance matrices, `diversification_benefit`, `mean_pairwise_corr`
+- [ ] `PortfolioRisk.change` for `portfolio_var_95`, `portfolio_vol`, `diversification_benefit`, `mean_pairwise_corr`
 - [ ] Assert `diversification_benefit > 0` when all ρ < 1 (catches matrix misalignment)
 - [ ] Tests: `test_portfolio_var_diversification`, `test_portfolio_var_perfect_correlation`, `test_portfolio_var_method_consistency`, `test_context_ticker_excluded_from_portfolio_math`
 
@@ -200,7 +202,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ### T4.3 Guardrail checks 1–3
 - [ ] `core/guardrail.py`: numeric verification with **hybrid tolerance** `max(0.01 × truth, 0.0005)`
 - [ ] Attribution check — value must match that asset and metric
-- [ ] Direction check against actual sign of change
+- [ ] Direction check against the sign of the snapshot's `change` entry for that asset and metric
 - [ ] Tests: `test_guardrail_catches_fabrication`, `test_guardrail_tolerates_rounding`, `test_guardrail_tolerance_small_magnitude`, `test_guardrail_catches_misattribution`, `test_guardrail_catches_reversed_direction`
 
 **Done when:** all five pass against hand-written fake commentary strings. **No LLM needed for this task.**

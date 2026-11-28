@@ -336,6 +336,9 @@ class AssetRisk:
     latest_return: float
     n_observations: int
     excess_kurtosis: float     # used by the anomaly router
+    change: dict[str, float]   # signed change vs direction_lag_days earlier,
+                               # keys: vol_20d, vol_60d, var_95, var_99.
+                               # Ground truth for direction claims (§10.5)
 
 @dataclass(frozen=True)
 class PortfolioRisk:
@@ -348,6 +351,11 @@ class PortfolioRisk:
     correlation_matrix: pd.DataFrame
     covariance_matrix: pd.DataFrame
     diversification_benefit: float # sum(w_i * asset VaR_i) - portfolio VaR
+    mean_pairwise_corr: float      # mean off-diagonal correlation
+    change: dict[str, float]       # signed change vs direction_lag_days
+                                   # earlier, keys: portfolio_var_95,
+                                   # portfolio_vol, diversification_benefit,
+                                   # mean_pairwise_corr
 
 @dataclass(frozen=True)
 class RiskSnapshot:
@@ -603,6 +611,17 @@ sum(w_i * asset_var_95_i) - portfolio_var_95
 Should be positive whenever correlations are below 1. If it comes out
 negative, your weights or matrix alignment are wrong — good sanity assertion.
 
+**Changes, for directional claims:**
+```
+prior = same metrics computed on the window ending direction_lag_days
+        (default 20) trading days before as_of
+change[metric] = current[metric] - prior[metric]
+```
+Stored on `AssetRisk.change` and `PortfolioRisk.change`. A point-in-time
+snapshot has no notion of "rose" or "fell." Without these the writer has no
+basis for any directional statement, and the guardrail's direction check
+(§10.5) has nothing to compare against.
+
 ### 10.3 Backtest (`core/backtest.py`)
 
 **Rolling out-of-sample VaR** — this is the part people get wrong:
@@ -758,10 +777,13 @@ DIRECTION_UP   = {rose, increased, spiked, jumped, climbed, widened, elevated}
 DIRECTION_DOWN = {fell, declined, dropped, narrowed, eased, compressed}
 
 for each claim with a direction word:
-    actual = sign(metric[t] - metric[t-window])
+    actual = sign(snapshot.<asset or portfolio>.change[metric])
     flag if stated direction contradicts actual sign
 ```
 Reversed direction is a total inversion of meaning with zero fabricated digits.
+The ground truth is the `change` dict on the snapshot (§10.2), measured over
+`direction_lag_days`. The writer sees the same `change` values in its DATA
+block, so a directional claim is something it can actually support.
 
 **Check 4 — causal claims, split into two categories**
 
@@ -797,9 +819,10 @@ for each sentence:
 ```
 
 **Category A** covers claims like "diversification benefit fell as pairwise
-correlations rose" — fully supported by `PortfolioRisk.correlation_matrix` and
-`diversification_benefit`, requiring no investigation. Verification checks that
-both quantities exist and that the stated relationship matches their values.
+correlations rose" — fully supported by `PortfolioRisk.change`
+(`diversification_benefit`, `mean_pairwise_corr`), requiring no investigation.
+Verification checks that both quantities exist and that each stated
+direction matches the sign of its `change` entry.
 
 **Category B** covers explanatory claims about *why* something moved, which do
 require an investigation. "The move appears idiosyncratic; benchmark volatility
@@ -1469,6 +1492,7 @@ flattering one.
 |---|---|
 | `test_var_known_series` | VaR of a hand-built series equals the manually computed percentile |
 | `test_var_sign` | VaR is positive for a loss-bearing series (catches sign-flip bugs) |
+| `test_snapshot_change_matches_recompute` | `AssetRisk.change["vol_20d"]` equals vol_20d at `as_of` minus vol_20d recomputed at `as_of` − `direction_lag_days` |
 | `test_portfolio_var_diversification` | Portfolio VaR < weighted sum of asset VaRs when ρ < 1 |
 | `test_portfolio_var_perfect_correlation` | With ρ = 1, portfolio VaR ≈ weighted sum |
 | `test_portfolio_var_method_consistency` | Historical portfolio VaR on normal synthetic data ≈ var-cov figure (they should only diverge on fat tails) |
@@ -1583,6 +1607,7 @@ low_power_breach_threshold: 25   # below this → low_power_warning=True
 
 min_observations: 250
 top_anomalies_per_asset: 3
+direction_lag_days: 20           # snapshot `change` is measured over this
 
 guardrail_rel_tol: 0.01
 
