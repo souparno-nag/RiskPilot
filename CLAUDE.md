@@ -17,9 +17,9 @@ same commit, or ask. Never let the two silently disagree.
 
 ## Current state
 
-As of 2026-11-29, Phase 0 (T0.1 repo skeleton, T0.2 config loader), T1.1
-(`models.py`) and T1.2 (market data adapter) are done, and the next task is
-T1.3 (`core/returns.py`). `tasks.md` is authoritative: if this
+As of 2026-11-29, Phase 0 (T0.1 repo skeleton, T0.2 config loader) and
+Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns) are done,
+and the next task is T2.1 (`core/risk.py`). `tasks.md` is authoritative: if this
 line disagrees with it, trust `tasks.md` and fix this line.
 
 What's in place and expected by later tasks:
@@ -37,6 +37,9 @@ What's in place and expected by later tasks:
   `tests/test_market_data.py`). Missing tickers are absent columns plus a
   `panel.unavailable` entry, never an exception. Use `is_stale` /
   `business_days_behind` from that module for staleness rules.
+- **Returns:** `riskpilot.core.returns.compute_returns(panel, min_obs)`
+  gives log returns for the full universe plus an updated panel; a short or
+  missing holding raises `InsufficientHistoryError` (design §10.1).
 - **`llm.model` is `null`.** The OpenRouter model hasn't been chosen. Ask the
   user before the LLM adapter task needs it.
 

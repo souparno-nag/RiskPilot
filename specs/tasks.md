@@ -85,10 +85,14 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⚠️ An unbounded cache serves frozen prices forever — manufacturing the exact stale-data condition the router exists to detect. Get the TTL right here, not later.
 
 ### T1.3 Returns
-- [~] `core/returns.py`: log returns from **adjusted close**
-- [ ] Computed over the **full universe** — tools need peer/benchmark series
-- [ ] Context tickers below `min_observations`: drop, record in `unavailable`. Portfolio tickers below it: abort the run with a clear error (never drop + renormalize)
-- [ ] Test: dividend/split date does not produce a fake return spike
+- [x] `core/returns.py`: log returns from **adjusted close**
+- [x] Computed over the **full universe** — tools need peer/benchmark series
+- [x] Context tickers below `min_observations`: drop, record in `unavailable`. Portfolio tickers below it: abort the run with a clear error (never drop + renormalize)
+  > Note: core can't end the run itself; it raises `InsufficientHistoryError` naming each short/missing holding, which the T3.3 node turns into an abort. Design §10.1.
+- [x] Test: dividend/split date does not produce a fake return spike
+  > `test_dividend_and_split_do_not_produce_return_spike` in `tests/test_returns.py`, plus supporting tests for drops, aborts, gaps, and non-positive prices.
+
+> Done-when checked 2026-11-29 on the cached real panels (live and `as_of=2020-03-20`): returns for all 19 universe tickers, 754 observations each, nothing dropped. Real splits are clean: NVDA 10:1 on 2024-06-10 → +0.74%, AVGO 10:1 on 2024-07-15 → +0.79%.
 
 **Done when:** returns exist for every universe ticker with sufficient history.
 
@@ -164,6 +168,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
 - [ ] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers; `"abort"` if a holding is still missing after the refetch)
 - [ ] Test: `test_missing_portfolio_ticker_aborts_run`
+  > Note from T1.3: compute "missing" with `core.returns.short_holdings(panel, min_observations)` (absent or below `min_observations`).
   > Note from T1.2: extend `test_historical_run_not_flagged_stale` to assert the router returns `"proceed"`. Use `market_data.is_stale` / `business_days_behind` so the router and the cache share one staleness rule.
 - [ ] `anomaly_method_router` — two outputs, `"zscore"` (near-normal or low sample) and `"both"` (fat tails or miscalibrated); must **not** branch on `inconclusive`
 - [ ] `fat_tail_kurtosis` tuned on the eval set so the router actually splits cases

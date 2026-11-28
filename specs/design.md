@@ -626,6 +626,22 @@ and `panel.unavailable`. A *portfolio* ticker below `MIN_OBS` is not dropped:
 it stops the run (§11.1, §17), because dropping it would silently
 renormalize the weights.
 
+Interface (pure, no I/O):
+- `compute_returns(panel, min_observations) -> ReturnsResult(returns, panel,
+  dropped)`. `panel` is a copy of the input with dropped context tickers
+  removed from `adj_close`/`volume` and added to `unavailable` (the §10.0
+  convention); the input is never mutated. `dropped` lists just this step's
+  drops, for `data_quality["missing"]`.
+- A holding below `MIN_OBS`, or absent from the panel, raises
+  `InsufficientHistoryError`, naming every such holding with its row count
+  (and the adapter's `unavailable` reason, if any). The node catches it and
+  ends the run with that message in `errors`.
+- `short_holdings(panel, min_observations)` is the same check without
+  raising; `data_quality_router` uses it so both agree on what "missing"
+  means.
+- Gaps are never filled: a missing price gives NaN returns either side of
+  it, not a fabricated zero. Non-positive prices become NaN, not ±inf.
+
 ### 10.2 Risk metrics (`core/risk.py`)
 
 **Historical VaR** — empirical percentile, sign-flipped to a positive loss:
