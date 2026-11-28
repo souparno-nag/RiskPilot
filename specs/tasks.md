@@ -30,11 +30,13 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ### T0.1 Repo skeleton
 - [x] Create the directory tree from Design §7
 - [x] `.gitignore`: `.env`, `data/cache/`, `__pycache__/`, `eval/results_*.json`, `*.jsonl`
-- [ ] `requirements.txt`: `pandas numpy scipy scikit-learn yfinance langgraph langchain-core streamlit pyyaml python-dotenv requests pytest pyarrow`
-- [ ] `.env.example` with `OPENROUTER_API_KEY=`
-- [ ] `README.md` stub
+- [x] `requirements.txt`: `pandas numpy scipy scikit-learn yfinance langgraph langchain-core streamlit pyyaml python-dotenv requests pytest pyarrow`
+- [x] `.env.example` with `OPENROUTER_API_KEY=`
+- [x] `README.md` stub
 
 **Done when:** `pip install -r requirements.txt` succeeds in a clean venv and `pytest` runs (collecting zero tests).
+
+> Blocked: done-condition not yet verified. Waiting on the user to run `pip install -r requirements.txt` in the clean `.venv` and `pytest`, and report the result.
 
 > Note: Python is pinned to 3.12. `.python-version` (containing `3.12`) is committed; the venv is created with `python3.12 -m venv .venv` (gitignored).
 

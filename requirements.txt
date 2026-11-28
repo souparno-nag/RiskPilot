@@ -1,0 +1,13 @@
+pandas
+numpy
+scipy
+scikit-learn
+yfinance
+langgraph
+langchain-core
+streamlit
+pyyaml
+python-dotenv
+requests
+pytest
+pyarrow
