@@ -355,7 +355,9 @@ Responsibilities:
 
 ### 4.5 Anomaly Detection
 - **Z-score method**: flag rolling volatility / return z-scores beyond a
-  configurable threshold (default ±3).
+  configurable threshold (default ±3), measured against a rolling baseline of
+  the `zscore_window` (default 60) trading days *before* each day, so a spike
+  can't dampen its own score.
 - **Isolation Forest** (scikit-learn): fit on rolling-window features
   (return, volatility, volatility change, volume z-score) to flag multivariate
   outliers.

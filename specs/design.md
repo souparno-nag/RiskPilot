@@ -740,10 +740,16 @@ Downstream escalation logic must not trigger on the p-value alone (§11.3).
 
 **Z-score:**
 ```
-z = (series - series.rolling(W).mean()) / series.rolling(W).std()
+W    = cfg.zscore_window                       # default 60 trading days
+base = series.shift(1).rolling(W)              # the W days BEFORE t
+z    = (series - base.mean()) / base.std()
 flag where |z| > threshold        # default 3.0
 severity: |z|>4 high, |z|>3.5 medium, else low
 ```
+`series` is run twice: daily log returns, and `vol_20d`. The baseline
+excludes day t (`shift(1)`). Including it lets a spike inflate the std it is
+measured against, which shrinks its own z-score; with W = 60 a single
+included outlier can never score above ~7.6.
 
 **Isolation Forest:**
 ```
@@ -1756,6 +1762,7 @@ backtest_window: 250            # estimation window. Fetched as warm-up
                                 # BEFORE the lookback window, so the test
                                 # period = lookback_days (~504 days,
                                 # ~25 expected breaches at 95%)
+zscore_window: 60               # rolling baseline, excludes day t (§10.4)
 zscore_threshold: 3.0
 
 fat_tail_kurtosis: 6.0           # TUNE on the eval set — see §11.2;
