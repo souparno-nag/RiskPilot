@@ -73,7 +73,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] Context-ticker failures populate `unavailable` and **never raise**
 - [ ] Tests: `test_universe_includes_context_tickers`, `test_cache_invalidates_when_stale`, `test_panel_carries_volume`, `test_missing_context_ticker_does_not_fail_run`, `test_as_of_truncates_future_rows`, `test_historical_run_not_flagged_stale`
 
-**Done when:** fetching the example portfolio pulls ~15 tickers (5 holdings + benchmark + 3 ETFs + peers) and a deleted cache file triggers a refetch.
+**Done when:** fetching the example portfolio pulls exactly 19 tickers (5 holdings + SPY + 3 sector ETFs + 10 peers not already held: GOOGL, ORCL, AMD, INTC, AVGO, BAC, GS, WFC, CVX, COP) and a deleted cache file triggers a refetch.
 
 > ⚠️ An unbounded cache serves frozen prices forever — manufacturing the exact stale-data condition the router exists to detect. Get the TTL right here, not later.
 
