@@ -188,9 +188,15 @@ resolved once at load time:
 
 ```
 portfolio_tickers = config.portfolio.tickers        # user's holdings
-context_tickers   = {benchmark} ∪ {sector_etfs} ∪ ⋃ peer_map.values()
-universe          = portfolio_tickers ∪ context_tickers
+context_tickers   = ({benchmark} ∪ {sector_etfs} ∪ ⋃ peer_map.values())
+                    \ portfolio_tickers
+universe          = portfolio_tickers ∪ context_tickers   # disjoint
 ```
+
+A peer or sector ETF that is also a holding (in the example config AAPL and
+MSFT are each other's peers) stays in the portfolio tier. That is resolution,
+not an error. The benchmark is the exception: holding it is a config error,
+because `compare_to_benchmark` would compare a ticker against itself.
 
 The two tiers are treated differently everywhere downstream:
 
@@ -246,6 +252,7 @@ and both are threaded through to `core/` and into the investigation subgraph.
     no indication why. A ticker with no natural peers must be given an explicit
     empty list, so the omission is a stated decision rather than an oversight.
   - the configured benchmark resolves to a fetchable ticker
+  - the benchmark is not also a portfolio holding
 
 ### 4.2 Risk Calculator Agent
 - **Historical VaR** (95% and 99% confidence) per asset, from the empirical

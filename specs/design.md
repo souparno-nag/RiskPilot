@@ -1526,6 +1526,8 @@ flattering one.
 | `test_panel_carries_volume` | `MarketPanel.volume` is populated and reaches `InvestigationState` |
 | `test_all_tools_runnable_from_send_payload` | Every one of the 8 tools executes against the exact dict `escalation_router` dispatches — the regression guard for the three tools that were unreachable |
 | `test_peer_map_completeness_validated` | A portfolio ticker missing from `peer_map` fails at load |
+| `test_benchmark_as_holding_fails` | A config holding the benchmark ticker fails at load |
+| `test_peer_that_is_holding_stays_portfolio_tier` | With the example config, AAPL and MSFT are portfolio-tier only, context tier excludes them, and `universe` has no duplicates |
 | `test_eval_cases_pass_config_validation` | Every case in `eval/cases.yaml`, merged with `thresholds.yaml`, passes all load-time validations |
 
 The five highest-value tests: `test_backtest_no_lookahead` (the most common and
@@ -1627,9 +1629,16 @@ llm:
    no indication why. An empty list is valid and explicit; a missing key is a
    config error.
 3. The benchmark ticker resolves and is fetchable.
-4. `context_tickers` (benchmark + sector_etfs + all peer_map values) contains
-   no duplicates of portfolio tickers — a ticker is one tier or the other, and
-   a peer that is also a holding must be treated as a holding.
+4. **The benchmark is not a portfolio holding.** `compare_to_benchmark` on
+   the benchmark itself is meaningless, so this fails loudly.
+
+**Tier resolution (not a validation failure):** a ticker is one tier or the
+other. A peer or sector ETF that is also a holding is treated as a holding
+and removed from `context_tickers`. The example config depends on this,
+since AAPL and MSFT list each other as peers. A rule that rejected every
+overlap would fail the shipped config at load. After resolution
+`portfolio_tickers ∩ context_tickers = ∅`, so `MarketPanel.universe` never
+contains duplicates.
 
 ## 17. Error handling matrix
 
