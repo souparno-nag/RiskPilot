@@ -85,7 +85,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⚠️ An unbounded cache serves frozen prices forever — manufacturing the exact stale-data condition the router exists to detect. Get the TTL right here, not later.
 
 ### T1.3 Returns
-- [ ] `core/returns.py`: log returns from **adjusted close**
+- [~] `core/returns.py`: log returns from **adjusted close**
 - [ ] Computed over the **full universe** — tools need peer/benchmark series
 - [ ] Context tickers below `min_observations`: drop, record in `unavailable`. Portfolio tickers below it: abort the run with a clear error (never drop + renormalize)
 - [ ] Test: dividend/split date does not produce a fake return spike
