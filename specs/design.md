@@ -224,7 +224,7 @@ config.yaml ──► MarketPanel                [two-tier universe]
 ```
 
 Every arrow is a typed object, not a loose dict. Types are defined in
-`core/models.py` (§8 below).
+`riskpilot/models.py` (§8 below).
 
 ## 6. Key design decisions and trade-offs
 

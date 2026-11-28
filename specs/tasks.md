@@ -58,9 +58,10 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 1 — Data foundation
 
 ### T1.1 `models.py` — all dataclasses
-- [~] Transcribe every dataclass from Design §8: `MarketPanel`, `AssetRisk`, `PortfolioRisk`, `RiskSnapshot`, `BacktestResult`, `AnomalyRecord`, `ToolCall`, `InvestigationResult`, `CommentaryDraft`, `ReviewVerdict`, `Claim`, `GuardrailReport`
-- [ ] All `frozen=True`
-- [ ] `MarketPanel.universe` property
+- [x] Transcribe every dataclass from Design §8: `MarketPanel`, `AssetRisk`, `PortfolioRisk`, `RiskSnapshot`, `BacktestResult`, `AnomalyRecord`, `ToolCall`, `InvestigationResult`, `CommentaryDraft`, `ReviewVerdict`, `Claim`, `GuardrailReport`
+  > Note: §8 also defines `Escalation`; it is included too.
+- [x] All `frozen=True`
+- [x] `MarketPanel.universe` property
 
 **Done when:** `from riskpilot.models import *` imports cleanly; no logic yet.
 
