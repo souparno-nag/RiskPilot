@@ -300,6 +300,7 @@ riskpilot/
 ├── data/cache/                 # gitignored parquet cache
 ├── .env.example                # OPENROUTER_API_KEY
 ├── .python-version             # 3.12 (venv: python3.12 -m venv .venv)
+├── pytest.ini                  # pythonpath = . so tests import riskpilot
 ├── requirements.txt
 └── README.md
 ```
@@ -1727,6 +1728,9 @@ flattering one.
 | `test_all_tools_runnable_from_send_payload` | Every one of the 8 tools executes against the exact dict `escalation_router` dispatches — the regression guard for the three tools that were unreachable |
 | `test_peer_map_completeness_validated` | A portfolio ticker missing from `peer_map` fails at load |
 | `test_benchmark_as_holding_fails` | A config holding the benchmark ticker fails at load |
+| `test_weights_must_sum_to_one` | Weights summing to 0.90 fail at load; weights are never renormalized |
+| `test_benchmark_must_resolve` | A benchmark the probe can't fetch fails at load |
+| `test_broken_config_reports_every_error` | Weights = 0.90 plus MSFT missing from `peer_map` raises one error naming both, without probing the network |
 | `test_peer_that_is_holding_stays_portfolio_tier` | With the example config, AAPL and MSFT are portfolio-tier only, context tier excludes them, and `universe` has no duplicates |
 | `test_eval_cases_pass_config_validation` | Every case in `eval/cases.yaml`, merged with `thresholds.yaml`, passes all load-time validations |
 
@@ -1846,6 +1850,21 @@ since AAPL and MSFT list each other as peers. A rule that rejected every
 overlap would fail the shipped config at load. After resolution
 `portfolio_tickers ∩ context_tickers = ∅`, so `MarketPanel.universe` never
 contains duplicates.
+
+**Loader behaviour (`adapters/config_loader.py`):**
+- `load_config(portfolio_path, thresholds_path, *, benchmark_probe)` reads the
+  two files; `build_config(portfolio, thresholds, *, benchmark_probe)` takes
+  raw mappings, so eval cases (§14.1) go through the same validation.
+- Every section must have exactly its documented keys. A missing or unknown
+  key (for example a typo like `peer_maps`) is a `ConfigError`, never ignored.
+- `portfolio.tickers` is optional; when absent the holdings are the `weights`
+  keys (the eval-case shape). When present it must name the same holdings.
+- Validations 1, 2 and 4 (plus an empty benchmark symbol) are collected and
+  raised together as one `ConfigError` listing every problem.
+- Validation 3's fetch check uses an injectable `benchmark_probe(ticker) ->
+  bool` (default: yfinance returns recent prices). It runs only once the
+  config is otherwise valid, so a broken file never hits the network. Tests
+  always pass a fake probe.
 
 ## 17. Error handling matrix
 

@@ -40,14 +40,14 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 ### T0.2 Config files and loader
 - [x] `config/portfolio.yaml` and `config/thresholds.yaml` per Design §16
-- [ ] `adapters/config_loader.py` with dataclass-backed typed config
-- [ ] **All four load-time validations** (Design §16):
+- [x] `adapters/config_loader.py` with dataclass-backed typed config
+- [x] **All four load-time validations** (Design §16):
   1. weights sum to 1.0 ± 0.001
   2. every portfolio ticker has a `peer_map` key (empty list valid, missing key is an error)
   3. benchmark ticker resolves
   4. benchmark is not a portfolio holding
-- [ ] **Tier resolution**: a peer or sector ETF that is also a holding stays portfolio-tier and is dropped from the context tier. This is not an error, and the example config relies on it (AAPL ↔ MSFT)
-- [ ] `test_config_validation.py` — one test per validation, each asserting a loud failure, plus `test_peer_that_is_holding_stays_portfolio_tier` asserting the example config loads cleanly
+- [x] **Tier resolution**: a peer or sector ETF that is also a holding stays portfolio-tier and is dropped from the context tier. This is not an error, and the example config relies on it (AAPL ↔ MSFT)
+- [x] `test_config_validation.py` — one test per validation, each asserting a loud failure, plus `test_peer_that_is_holding_stays_portfolio_tier` asserting the example config loads cleanly
 
 **Done when:** a deliberately broken config (weights=0.9, MSFT removed from peer_map) fails at load with a clear message.
 
