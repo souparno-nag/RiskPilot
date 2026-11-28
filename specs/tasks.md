@@ -165,6 +165,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
   - (c) `status=="miscalibrated"` AND `n_breaches > 1.5 × expected`
 - [ ] Priority: corroborated anomaly → `high`; anomaly alone → `medium`; backtest alone → `low`
 - [ ] Cap at `max_investigations`, ties broken by severity then |score|
+- [ ] Ranking runs in a `select_escalations` **node** that writes `escalations` + `escalated_tickers`; the `escalation_router` edge only reads them (edges can't write state)
 - [ ] Tests: `test_escalation_iforest_extreme_path`, `test_escalation_iforest_routine_does_not`, `test_escalation_anomaly_alone_suffices`, `test_escalation_backtest_alone_suffices`, `test_escalation_priority_ordering`, `test_escalation_respects_max`, `test_escalation_ignores_old_anomalies`, `test_context_ticker_cannot_escalate`
 
 **Done when:** running against a known-turbulent window (Mar 2020) escalates at least one ticker, and a calm window escalates none or few.
@@ -217,6 +218,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 ### T5.1 Subgraph skeleton with mocked LLM
 - [ ] `graph/subgraph.py`: `investigator_node`, `tool_node`, `conclude_node`
+- [ ] Declare `pending_tool` / `pending_args` in `InvestigationState`
 - [ ] `add_edge("tools", "investigator")` — **the cycle**
 - [ ] `called_signatures` no-repeat guard (2× identical → refusal note, tool not re-executed)
 - [ ] Iteration cap → `terminated_by="iteration_cap"`, a **normal outcome, not an error**
@@ -227,8 +229,9 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ### T5.2 Send fan-out
 - [ ] `escalation_router` returns `[Send("investigate", {...}) for t in escalated]`
 - [ ] Payload includes `ticker`, `trigger`, `priority`, `snapshot`, `returns`, **`panel`**, **`backtest`**, **`peers`**, **`benchmark`**
+- [ ] `investigate` is a **wrapper node** that invokes the subgraph and returns only `{"investigations": [result]}`. Adding the compiled subgraph directly writes `snapshot`/`returns`/`panel`/`backtest` back from every branch, which raises `InvalidUpdateError` with ≥2 parallel branches
 - [ ] Results merge into `state["investigations"]` via reducer
-- [ ] Tests: `test_send_fanout_count`, `test_investigations_reducer_merges`, `test_all_tools_runnable_from_send_payload` ⭐
+- [ ] Tests: `test_send_fanout_count`, `test_investigations_reducer_merges`, `test_parallel_investigations_no_update_conflict`, `test_escalated_tickers_populated`, `test_all_tools_runnable_from_send_payload` ⭐
 
 **Done when:** `test_all_tools_runnable_from_send_payload` passes — every tool executes against the exact dict the router dispatches.
 

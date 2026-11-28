@@ -125,6 +125,11 @@ chain verifiable.
                      │  (agreement logic)  │
                      └─────────┬──────────┘
                                │
+                     ┌─────────▼──────────┐
+                     │ select_escalations  │  rank, cap at 3, write
+                     │                     │  escalations to state
+                     └─────────┬──────────┘
+                               │
                       ┌────────▼─────────┐
                       │ conditional edge │  escalation_router
                       └───┬──────────┬───┘
@@ -392,6 +397,13 @@ class AnomalyRecord:
     agreement: Literal["both", "zscore_only", "iforest_only"]
 
 @dataclass(frozen=True)
+class Escalation:
+    ticker: str
+    source: Literal["anomaly_high", "iforest_extreme", "backtest_failure"]
+    priority: Literal["high", "medium", "low"]
+    trigger: dict              # the anomaly + backtest evidence that fired
+
+@dataclass(frozen=True)
 class ToolCall:
     tool: str
     args: dict
@@ -480,7 +492,8 @@ class RiskPilotState(TypedDict, total=False):
 
     # routing
     anomaly_method: Optional[str]     # "zscore" | "iforest" | "both"
-    escalated_tickers: list[str]
+    escalations: list[Escalation]     # written by select_escalations node
+    escalated_tickers: list[str]      # same, tickers only (writer prompt)
 
     # detection — accumulator, both branches may append
     anomalies: Annotated[list[AnomalyRecord], operator.add]
@@ -530,6 +543,10 @@ class InvestigationState(TypedDict, total=False):
     evidence: Annotated[list[ToolCall], operator.add]
     iteration: int
     called_signatures: Annotated[list[str], operator.add]  # no-repeat guard
+    pending_tool: Optional[str]       # set by investigator_node,
+    pending_args: Optional[dict]      # consumed by tool_node. Must be
+                                      # declared: LangGraph rejects updates
+                                      # to keys not in the schema
 
     # working hypothesis, updated each turn — enables the efficiency metric
     working_hypothesis: Optional[str]
@@ -1132,8 +1149,14 @@ investigator_graph = sub.compile(checkpointer=checkpointer)
 #### Runtime fan-out
 
 ```python
-def escalation_router(state: RiskPilotState):
-    escalated = _rank_by_priority(state)[:MAX_INVESTIGATIONS]
+def select_escalations(state: RiskPilotState) -> dict:      # a NODE
+    ranked = _rank_by_priority(state)[:MAX_INVESTIGATIONS]   # list[Escalation]
+    return {"escalations": ranked,
+            "escalated_tickers": [e.ticker for e in ranked]}
+
+
+def escalation_router(state: RiskPilotState):               # an EDGE
+    escalated = state["escalations"]
     if not escalated:
         return "write_commentary"
     return [Send("investigate", {
@@ -1155,6 +1178,32 @@ unable to run and both context-ticker tools with nothing to compare against.
 N subgraph instances, N unknown until runtime. Results merge back into
 `state["investigations"]` through the `operator.add` reducer. This is the
 clearest single answer to "why does this need LangGraph."
+
+**Ranking lives in a node, not the router.** A conditional-edge function
+can only choose where to go next; it cannot write state. If the ranking ran
+inside `escalation_router`, `escalated_tickers` would never be set, and the
+writer prompt's `ESCALATED:` line (§12.2) would always be empty.
+
+**`investigate` is a wrapper node, not the compiled subgraph itself:**
+```python
+def investigate(payload: InvestigationState) -> dict:
+    final = investigator_graph.invoke(
+        payload, config={"recursion_limit": RECURSION_LIMIT})
+    return {"investigations": [final["result"]]}   # ONLY the reducer key
+
+graph.add_node("investigate", investigate)
+```
+Adding `investigator_graph` directly as the node breaks in two ways:
+1. A subgraph node writes back every key it shares with the parent schema:
+   `snapshot`, `returns`, `panel`, and `backtest`. Those parent keys have no
+   reducer, so when two or more `Send` branches finish in the same step,
+   LangGraph raises `InvalidUpdateError`, because a non-reducer key can take
+   only one value per step.
+2. The subgraph's output key is `result`, which the parent schema doesn't
+   have, so nothing would reach `investigations`.
+
+The wrapper returns only `investigations`, which has the `operator.add`
+reducer, so N parallel branches merge cleanly.
 
 #### Prompt (`prompts/investigator.txt`)
 
@@ -1542,6 +1591,8 @@ flattering one.
 | `test_investigator_terminates_on_conclude` | Mocked conclude response → subgraph reaches END |
 | `test_send_fanout_count` | 3 escalated tickers → 3 `Send` dispatches, 3 results merged |
 | `test_investigations_reducer_merges` | Parallel results accumulate, none overwritten |
+| `test_parallel_investigations_no_update_conflict` | 3 concurrent `Send` branches finish without `InvalidUpdateError`; the parent receives writes only to `investigations` |
+| `test_escalated_tickers_populated` | After `select_escalations`, `state["escalated_tickers"]` matches the tickers the router dispatches |
 | `test_evidence_chain_ordering` | Evidence log preserves call order under the reducer |
 | `test_self_correction_max_retries` | Guardrail failing forever → exactly 2 retries, then renders flagged |
 | `test_router_low_sample` | n < 250 → `"zscore"` |
