@@ -219,10 +219,11 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ### T5.1 Subgraph skeleton with mocked LLM
 - [ ] `graph/subgraph.py`: `investigator_node`, `tool_node`, `conclude_node`
 - [ ] Declare `pending_tool` / `pending_args` in `InvestigationState`
+- [ ] `hypothesis_trace` appended each LLM turn; `changed_hypothesis` assigned retroactively at conclusion (`None` for a result the LLM never saw), not in `tool_node`
 - [ ] `add_edge("tools", "investigator")` — **the cycle**
 - [ ] `called_signatures` no-repeat guard (2× identical → refusal note, tool not re-executed)
 - [ ] Iteration cap → `terminated_by="iteration_cap"`, a **normal outcome, not an error**
-- [ ] Tests with scripted mock LLM: `test_investigator_respects_iteration_cap` ⭐, `test_investigator_no_repeat_calls`, `test_investigator_terminates_on_conclude`, `test_evidence_chain_ordering`
+- [ ] Tests with scripted mock LLM: `test_investigator_respects_iteration_cap` ⭐, `test_investigator_no_repeat_calls`, `test_investigator_terminates_on_conclude`, `test_evidence_chain_ordering`, `test_changed_hypothesis_labels`
 
 **Done when:** an always-call-tool mock terminates cleanly at 6 iterations. **No real API calls in these tests.**
 

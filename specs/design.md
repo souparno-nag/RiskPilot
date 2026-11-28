@@ -409,7 +409,9 @@ class ToolCall:
     args: dict
     result_summary: str        # short, LLM-readable
     result_values: dict        # {field: value} — what the guardrail checks against
-    changed_hypothesis: bool   # efficiency metric
+    changed_hypothesis: Optional[bool]  # efficiency metric. Filled in at
+                               # conclusion (§12.0); None = the LLM never
+                               # saw this result (last call before the cap)
     error: Optional[str]
 
 @dataclass(frozen=True)
@@ -551,6 +553,9 @@ class InvestigationState(TypedDict, total=False):
     # working hypothesis, updated each turn — enables the efficiency metric
     working_hypothesis: Optional[str]
     working_confidence: Optional[str]
+    hypothesis_trace: Annotated[list[tuple[str, str]], operator.add]
+                                      # (hypothesis, confidence) after each
+                                      # LLM turn; source of changed_hypothesis
 
     # terminal
     result: Optional[InvestigationResult]
@@ -1106,6 +1111,8 @@ def investigator_node(state: InvestigationState) -> dict:
     )
     # {"action": "call_tool"|"conclude", "tool": .., "args": {..},
     #  "working_hypothesis": .., "working_confidence": .., "reasoning": ..}
+    # _parse also appends (working_hypothesis, working_confidence) to
+    # hypothesis_trace.
     return _parse(response)
 
 
@@ -1116,14 +1123,25 @@ def tool_node(state: InvestigationState) -> dict:
             tool=state["pending_tool"], args=state["pending_args"],
             result_summary="Already called twice with these arguments. "
                            "Use different arguments or conclude.",
-            result_values={}, changed_hypothesis=False, error="repeat_call")],
+            result_values={}, changed_hypothesis=None, error="repeat_call")],
             "iteration": state["iteration"] + 1}
 
     call = DISPATCH[state["pending_tool"]](**state["pending_args"])
-    changed = (call_changes_hypothesis(state, call))
-    return {"evidence": [replace(call, changed_hypothesis=changed)],
+    # changed_hypothesis stays None here: the LLM hasn't seen this result
+    # yet, so whether it changes the hypothesis isn't known until next turn.
+    return {"evidence": [call],
             "called_signatures": [sig],
             "iteration": state["iteration"] + 1}
+
+
+def _label_efficiency(evidence, trace) -> list[ToolCall]:
+    # trace[i] = (hypothesis, confidence) after LLM turn i. evidence[i] was
+    # requested in turn i and its result is first seen in turn i+1.
+    return [replace(call, changed_hypothesis=(trace[i + 1] != trace[i])
+                    if i + 1 < len(trace) else None)
+            for i, call in enumerate(evidence)]
+# Called once when building InvestigationResult (both the concluded and
+# the iteration_cap paths).
 
 
 def investigation_router(state) -> str:
@@ -1270,6 +1288,12 @@ Append to `eval/investigator_log.jsonl` on every run: ticker, trigger,
 full evidence chain, hypothesis, confidence, `n_iterations`, `terminated_by`,
 and per-call `changed_hypothesis`. Tool-call efficiency, hypothesis
 distribution, and inconclusive rate (§14.3) are all computed from this log.
+
+`changed_hypothesis` is assigned retroactively by `_label_efficiency`, not in
+`tool_node`. When the tool runs, the LLM hasn't read its result, so there is
+nothing yet to compare. Efficiency is computed over calls with a non-`None`
+label. The final call before an iteration cap is never read, and counting it
+as "didn't help" would bias the metric down on exactly the capped cases.
 Turn it on with the first investigation — reconstructing it later means
 re-running everything.
 
@@ -1594,6 +1618,7 @@ flattering one.
 | `test_parallel_investigations_no_update_conflict` | 3 concurrent `Send` branches finish without `InvalidUpdateError`; the parent receives writes only to `investigations` |
 | `test_escalated_tickers_populated` | After `select_escalations`, `state["escalated_tickers"]` matches the tickers the router dispatches |
 | `test_evidence_chain_ordering` | Evidence log preserves call order under the reducer |
+| `test_changed_hypothesis_labels` | Scripted mock whose hypothesis changes only after call 2 → call 2 labelled `True`, others `False`; final call before the cap labelled `None` |
 | `test_self_correction_max_retries` | Guardrail failing forever → exactly 2 retries, then renders flagged |
 | `test_router_low_sample` | n < 250 → `"zscore"` |
 | `test_router_miscalibrated` | Any `"miscalibrated"` ticker → `"both"` |

@@ -547,7 +547,10 @@ correct and expected behaviour when the data doesn't support a call.
 call tools that don't advance the hypothesis. The eval harness (§4.11) reports
 **tool-call efficiency**: the proportion of calls whose result changed the
 working hypothesis or confidence. A low number is a real finding worth
-reporting, not something to hide.
+reporting, not something to hide. A call's effect is only visible on the
+LLM's *next* turn, so it is labelled after the fact. The final call before
+an iteration cap, whose result the LLM never reads, is excluded rather than
+counted as unhelpful.
 
 ### 4.6a Self-correcting writer loop *(cheap add-on, reuses cycle machinery)*
 When the guardrail (§4.9) fails, route back to the Commentary Writer with the
