@@ -15,6 +15,33 @@ Before coding, read the task in `tasks.md` and every design section it
 references. If the code needs to differ from the spec, update the spec in the
 same commit, or ask. Never let the two silently disagree.
 
+## Current state
+
+As of 2026-11-29, Phase 0 is done (T0.1 repo skeleton, T0.2 config loader)
+and the next task is T1.1 (`models.py`). `tasks.md` is authoritative: if this
+line disagrees with it, trust `tasks.md` and fix this line.
+
+What's in place and expected by later tasks:
+
+- **Config:** `config/portfolio.yaml` and `config/thresholds.yaml` follow
+  design §16. Load them with `riskpilot.adapters.config_loader.load_config()`,
+  or with `build_config()` for raw dicts such as eval cases. Both return a
+  frozen `RiskPilotConfig` with `portfolio_tickers`, `context_tickers` and
+  `universe` already resolved, and raise `ConfigError` listing every problem.
+- **Benchmark probe:** validation 3 calls yfinance by default. In tests,
+  always pass `benchmark_probe=` a fake so nothing touches the network.
+- **`llm.model` is `null`.** The OpenRouter model hasn't been chosen. Ask the
+  user before the LLM adapter task needs it.
+
+## Environment
+
+- Python 3.12 (`.python-version`). The venv is `.venv`, created with
+  `python3.12 -m venv .venv` and gitignored. Dependencies are in
+  `requirements.txt` and already installed.
+- **The user runs slow commands themselves**, such as `pip install` and long
+  test or eval runs. Give them the exact command, then wait for the output.
+  Quick checks are fine to run, including the fast unit test suite.
+
 ## Session workflow
 
 Work is split into separate sessions, usually one task each.
@@ -93,4 +120,5 @@ session knows if this one ends first.
 - Write each task's tests in the same task as the code. They are its
   done-condition (test names are listed in `tasks.md` and design §15).
 - Mock the LLM in every agent and loop test. No real API calls in tests.
-- Run tests with `pytest`.
+- Run tests with `.venv/bin/pytest` from the repo root. `pytest.ini` sets
+  `pythonpath = .`, so tests import `riskpilot` without installing it.
