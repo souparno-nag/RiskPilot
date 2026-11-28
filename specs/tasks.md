@@ -155,8 +155,9 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] `graph/state.py`: `RiskPilotState` + `InvestigationState`
 - [ ] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
 - [ ] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers)
-- [ ] `anomaly_method_router` — must **not** branch on `inconclusive`
-- [ ] Tests: `test_router_low_sample`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`
+- [ ] `anomaly_method_router` — two outputs, `"zscore"` (near-normal or low sample) and `"both"` (fat tails or miscalibrated); must **not** branch on `inconclusive`
+- [ ] `fat_tail_kurtosis` tuned on the eval set so the router actually splits cases
+- [ ] Tests: `test_router_low_sample`, `test_router_near_normal_zscore`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`
 
 ### T3.2 Escalation router ⭐
 - [ ] Three eligibility paths (Design §11.3):
@@ -307,7 +308,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] `eval/run_eval.py` — judge 3× per case, binary rubric
 - [ ] Hand-score ≥5 cases blind; report judge-human agreement
 - [ ] Report inter-run variance
-- [ ] Metrics: escalation rate by trigger path, tool-call efficiency, hypothesis distribution (incl. **inconclusive rate**), mean iterations, cap rate, hypothesis accuracy on known cases, reviewer base rates + catch rate + guardrail correlation
+- [ ] Metrics: anomaly router branch split, escalation rate by trigger path, tool-call efficiency, hypothesis distribution (incl. **inconclusive rate**), mean iterations, cap rate, hypothesis accuracy on known cases, reviewer base rates + catch rate + guardrail correlation
 - [ ] **Ablation run** with the Investigator disabled
 
 **Done when:** results JSON contains every metric in Design §14.3 and ≥5 of 18 cases escalated.

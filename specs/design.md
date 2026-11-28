@@ -111,15 +111,13 @@ chain verifiable.
                                │
                       ┌────────▼─────────┐
                       │ conditional edge │  anomaly_method_router
-                      └──┬─────┬──────┬──┘
-                 zscore  │     │ both │  iforest
-                    ┌────▼──┐  │   ┌──▼─────────┐
-                    │zscore │  │   │ iforest    │
-                    └────┬──┘  │   └──┬─────────┘
-                         │  ┌──▼──┐   │
-                         │  │both │───┘
-                         │  └──┬──┘
-                         └─────┴───────┐
+                      └──┬────────────┬──┘
+                  zscore │            │ both → zscore + iforest
+                         │      ┌─────┴─────┐      (parallel)
+                    ┌────▼──────▼─┐    ┌────▼──────┐
+                    │   zscore    │    │  iforest  │
+                    └──────┬──────┘    └─────┬─────┘
+                           └───────────┬─────┘
                      ┌─────────────────▼──┐
                      │  merge_anomalies    │
                      │  (agreement logic)  │
@@ -493,7 +491,7 @@ class RiskPilotState(TypedDict, total=False):
     backtest: Optional[dict[str, KupiecResult]]
 
     # routing
-    anomaly_method: Optional[str]     # "zscore" | "iforest" | "both"
+    anomaly_method: Optional[str]     # "zscore" | "both"
     escalations: list[Escalation]     # written by select_escalations node
     escalated_tickers: list[str]      # same, tickers only (writer prompt)
 
@@ -907,10 +905,33 @@ n      = min(asset.n_observations for asset in snapshot.per_asset.values())
 kurt   = max(asset.excess_kurtosis for ...)
 miscal = any(r.status == "miscalibrated" for r in backtest.values())
 
-if n < 250:             return "zscore"    # too few rows to fit a forest
-if kurt > 3 or miscal:  return "both"      # fat tails / bad VaR → look harder
-return "iforest"
+if n < 250:                                return "zscore"  # too few rows
+                                                            # to fit a forest
+if kurt > cfg.fat_tail_kurtosis or miscal: return "both"    # fat tails / bad
+                                                            # VaR → look harder
+return "zscore"                                             # near-normal:
+                                                            # z-score is valid
 ```
+`"both"` dispatches the `zscore` and `iforest` nodes in parallel; both
+append to the `anomalies` reducer.
+
+**Why there is no iforest-only branch.** An earlier draft returned
+`"iforest"` by default. That contradicted the router's own rationale (below):
+z-score is the method whose validity depends on normality, so near-normal
+data is exactly when it can run alone, and fat tails are when the
+distribution-free forest is *added*. Dropping z-score on the cleanest data
+also made escalation path (a) unreachable on those runs. One consequence to
+state: on near-normal runs the forest doesn't run, so path (b) can only fire
+on fat-tailed or miscalibrated windows, which is where multivariate outliers
+are worth chasing anyway.
+
+**`fat_tail_kurtosis` must be tuned, not set to 3.** Daily single-stock
+returns commonly show excess kurtosis above 3 over a two-year window, and the
+router takes the *max* across holdings. With a threshold of 3 it would return
+`"both"` on nearly every run, making it a constant dressed up as a decision.
+Report the branch split across the eval set. If one branch takes more than
+~85% of cases, retune the threshold or say plainly that the router doesn't
+discriminate on this universe.
 
 Note `status == "miscalibrated"` — an `inconclusive` result must **not**
 trigger the extra path. Treating "we couldn't tell" as "something's wrong"
@@ -1621,6 +1642,7 @@ flattering one.
 | `test_changed_hypothesis_labels` | Scripted mock whose hypothesis changes only after call 2 → call 2 labelled `True`, others `False`; final call before the cap labelled `None` |
 | `test_self_correction_max_retries` | Guardrail failing forever → exactly 2 retries, then renders flagged |
 | `test_router_low_sample` | n < 250 → `"zscore"` |
+| `test_router_near_normal_zscore` | n ≥ 250, kurtosis below `fat_tail_kurtosis`, nothing miscalibrated → `"zscore"` |
 | `test_router_miscalibrated` | Any `"miscalibrated"` ticker → `"both"` |
 | `test_router_ignores_inconclusive` | `"inconclusive"` alone does **not** force `"both"` |
 | `test_escalation_requires_anomaly` | Miscalibration without a high-severity anomaly → not escalated |
@@ -1684,6 +1706,8 @@ backtest_window: 250            # estimation window. Fetched as warm-up
                                 # ~25 expected breaches at 95%)
 zscore_threshold: 3.0
 
+fat_tail_kurtosis: 6.0           # TUNE on the eval set — see §11.2;
+                                 # 3 would make the router a constant
 iforest_contamination: 0.02      # JUSTIFY, don't default — see §10.4
                                  # record sensitivity check in README
 iforest_random_state: 42

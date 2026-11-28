@@ -335,8 +335,13 @@ correctly. Choosing *not* to use an LLM where it adds nothing is itself the
 engineering judgment being demonstrated.
 
 Responsibilities:
-- Select the anomaly detection path (z-score, isolation forest, or both) based
-  on sample size and distribution shape.
+- Select the anomaly detection path (z-score alone, or z-score plus isolation
+  forest) based on sample size, distribution shape, and backtest status.
+  Z-score runs alone on near-normal data, where its ±3σ threshold is valid;
+  the forest is added when tails are fat or VaR is miscalibrated. The
+  kurtosis threshold is tuned so the router actually splits cases (single
+  stocks commonly exceed excess kurtosis 3), and the branch split is
+  reported.
 - Trigger a single bypass-cache refetch when data appears stale or frozen
   (bounded retry — never loops).
 - Set an escalation flag on an asset. **Escalation is OR-gated on the anomaly
