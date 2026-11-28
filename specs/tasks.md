@@ -66,6 +66,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] `adapters/market_data.py` returning `MarketPanel`
 - [ ] Resolve `universe = portfolio ∪ {benchmark} ∪ sector_etfs ∪ ⋃ peer_map.values()`
 - [ ] Fetch **`adj_close` AND `volume`** — three tools and the iforest `volume_z` feature need volume
+- [ ] Fetch `lookback_days + backtest_window` trading days, so the backtest has warm-up history before the lookback window
 - [ ] Parquet cache with `fetched_at` + `last_data_date`
 - [ ] **`as_of` support**: return only rows dated ≤ `as_of` (default today); every date rule measures from `as_of`, never the clock
 - [ ] TTL invalidation: live runs — fetch > 24h old, or last data date > 3 business days behind `as_of`; historical runs — valid if the cache covers the window ending at `as_of`
@@ -121,6 +122,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 ### T2.4 Backtesting
 - [ ] `core/backtest.py`: **rolling out-of-sample** VaR — day `t` uses only data before `t`
+- [ ] Test period = the full lookback window, with estimation windows drawn from the warm-up rows (`test_backtest_test_period_spans_lookback`)
 - [ ] Kupiec PoF (LR_uc, df=1)
 - [ ] Christoffersen independence (LR_ind, df=1)
 - [ ] Three-state status: `calibrated` / `miscalibrated` / `inconclusive`

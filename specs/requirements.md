@@ -225,6 +225,11 @@ adapter returns a panel with at minimum `adj_close` and `volume` per ticker,
 and both are threaded through to `core/` and into the investigation subgraph.
 
 - Configurable lookback window (default: 2 years daily).
+- **Backtest warm-up history.** The fetch also pulls `backtest_window` (250)
+  trading days *before* the lookback window, so the rolling backtest (§4.3)
+  can test every day of the lookback window. Risk metrics and anomaly
+  detection use the lookback window only; the warm-up rows feed only the
+  backtest's estimation windows.
 - Handle missing data / delisted tickers gracefully (skip + log, don't crash).
 - Cache pulled data locally (parquet) to avoid repeated API calls during dev.
 - **Point-in-time runs.** Every run has an `as_of` date (default: today). The
@@ -284,6 +289,12 @@ and both are threaded through to `core/` and into the investigation subgraph.
 ### 4.3 VaR Backtesting Node
 - Compare realized returns against **rolling out-of-sample** VaR estimates
   (each day's VaR uses only prior data — in-sample backtesting is circular).
+- **The test period is the full lookback window (~504 days)**, with each
+  day's VaR estimated from the 250 days before it, using the warm-up history
+  from §4.1. Without the warm-up, a 504-day fetch minus a 250-day estimation
+  window leaves ~254 test days and ~13 expected breaches. That's half the
+  sample the power discussion below assumes, so `low_power_warning` would
+  fire on every run.
 - Count VaR **breaches** (days where the loss exceeded the VaR estimate).
 - Compare observed breach rate to expected breach rate (~5% for 95% VaR).
 - Implement the **Kupiec proportion-of-failures (PoF) test** for unconditional

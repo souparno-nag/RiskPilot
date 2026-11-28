@@ -633,6 +633,14 @@ for t in range(window, len(returns)):
 The VaR estimate for day `t` must use only data *before* `t`. Using the full
 series makes the test circular.
 
+**Test period = the lookback window.** `returns` here spans the warm-up rows
+plus the lookback window (`backtest_window + lookback_days`), so the loop's
+test days are exactly the ~504 lookback days and the expected breach count
+at 95% is ~25. Run on the lookback window alone, the first 250 days are
+consumed as estimation history and only ~254 test days remain, about 13
+expected breaches. That makes `low_power_warning` permanent and the
+"~25 expected" discussion below false.
+
 **Kupiec proportion-of-failures (likelihood ratio):**
 ```
 n  = number of test days
@@ -1502,6 +1510,7 @@ flattering one.
 | `test_kupiec_zero_breaches` | No divide-by-zero / log-of-zero crash |
 | `test_christoffersen_detects_clustering` | Breaches forced into one run → `independent=False` while Kupiec still passes (proves the tests are complementary) |
 | `test_backtest_no_lookahead` | VaR at index t unchanged when data after t is altered |
+| `test_backtest_test_period_spans_lookback` | With warm-up history present, `n_days == lookback_days` |
 | `test_zscore_flags_spike` | Injected 5σ spike is flagged |
 | `test_iforest_deterministic` | Same input twice → identical flags |
 | `test_agreement_promotes_severity` | Same date flagged by both → `agreement="both"`, severity raised |
@@ -1593,7 +1602,10 @@ as_of: null                 # null = today (live run); a date = point-in-time
 ```yaml
 var_confidence: [0.95, 0.99]
 vol_windows: [20, 60]
-backtest_window: 250
+backtest_window: 250            # estimation window. Fetched as warm-up
+                                # BEFORE the lookback window, so the test
+                                # period = lookback_days (~504 days,
+                                # ~25 expected breaches at 95%)
 zscore_threshold: 3.0
 
 iforest_contamination: 0.02      # JUSTIFY, don't default — see §10.4
