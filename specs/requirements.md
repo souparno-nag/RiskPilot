@@ -382,9 +382,12 @@ cause one. The detector was doing work no downstream consumer could act on.
 **Corrected rule — OR-gated, with backtest evidence setting priority:**
 
 ```
+recent(r) = r.observed_on within the last `recency_window_days`
+            (default 5) trading days up to as_of
+
 escalation_eligible(ticker) if ANY of:
-    (a) a "both" or "zscore_only" anomaly with severity == "high"
-    (b) an "iforest_only" anomaly whose isolation score is in the
+    (a) a recent "both" or "zscore_only" anomaly with severity == "high"
+    (b) a recent "iforest_only" anomaly whose isolation score is in the
         bottom `iforest_escalation_percentile` (default 0.5%) of scores
         for that ticker — the extreme-multivariate escape hatch
     (c) backtest status == "miscalibrated" AND breach_count > 1.5 × expected
@@ -399,6 +402,19 @@ escalated = top `max_investigations` (default 3) by priority,
             ties broken by anomaly severity then |score|
 ```
 
+**On recency — paths (a) and (b) only look at the last few days.** Anomaly
+detection scans the whole ~500-day window, but escalation answers "is
+something happening *now* that needs investigating." Without a recency
+filter the gate is open on every run: path (b) is defined against the
+ticker's own score distribution, so the bottom 0.5% always contains ~2–3
+days somewhere in the window *by construction*, and a |z| > 4 day somewhere
+in two years of a single stock is near-certain. Every ticker would be
+eligible every run, the Investigator would always fire at the cap, and the
+calm-window negative cases could never come out clean. Older anomalies still
+reach the Commentary Writer and the dashboard; they just don't dispatch an
+investigation. Path (c) is a window-level property and has no recency
+filter.
+
 **On (b) — the isolation forest escape hatch.** Severity stays clamped to
 `"low"` for *display and ranking*, because an iforest-only flag really is
 weaker evidence and shouldn't outrank a confirmed spike in the commentary. But
@@ -407,8 +423,9 @@ the extreme tail is worth a look even without z-score corroboration, precisely
 because "unusual combination of individually-normal values" is the thing no
 other component in the system can detect. The percentile threshold is
 deliberately tight (0.5%, not the 2% `contamination` rate) so this path fires
-rarely — roughly 2–3 days per ticker per 500-day window — rather than
-escalating every routine forest flag.
+rarely rather than escalating every routine forest flag: ~2–3 qualifying days
+per ticker per 500-day window, and with the 5-day recency filter a given run
+sees one only a few percent of the time.
 
 **On (c) — backtest-only escalation.** A model breaching 40 times when 25 were
 expected is a real problem even on a day with no anomaly. This was previously

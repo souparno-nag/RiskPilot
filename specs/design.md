@@ -875,14 +875,19 @@ that would have kept it nearly dormant; both are corrected here.
 
 ```python
 def escalation_eligible(ticker, anomalies, backtest, cfg) -> Optional[Trigger]:
-    a = anomalies_for(ticker)
+    # Paths (a) and (b) only consider anomalies from the last
+    # recency_window_days trading days — see "Why recency" below.
+    a = [r for r in anomalies_for(ticker)
+         if r.observed_on >= nth_trading_day_back(as_of, cfg.recency_window_days)]
 
     # (a) confirmed univariate spike
     if any(r.severity == "high" and r.agreement in ("both", "zscore_only")
            for r in a):
         return Trigger("anomaly_high", priority_base="medium")
 
-    # (b) extreme multivariate outlier — the iforest escape hatch
+    # (b) extreme multivariate outlier — the iforest escape hatch.
+    # The percentile is taken over the FULL window's scores; only the
+    # candidate record has to be recent.
     if any(r.agreement == "iforest_only"
            and r.score <= percentile(iforest_scores[ticker],
                                      cfg.iforest_escalation_percentile)
@@ -907,6 +912,15 @@ def priority(trigger, backtest, ticker) -> str:
     return "low"
 ```
 
+**Why recency.** Detection scans the whole ~500-day window; escalation asks
+whether something is happening *now*. Without the filter the gate is always
+open: path (b) is a percentile of the ticker's own scores, so ~2–3 days in
+the window always qualify by construction, and a |z| > 4 day somewhere in two
+years of a single stock is near-certain. Every ticker would be eligible on
+every run and the calm-window cases could never escalate "none or few."
+Older anomalies still go to the writer and the dashboard; they just don't
+dispatch an investigation. Path (c) is window-level and is not filtered.
+
 **Why OR, not AND.** The anomaly signal describes *one day*; the backtest
 signal is a property of the *entire ~500-day window*. A single sharp day will
 almost never move a 500-day breach count by 50% or flip a clustering test, so
@@ -926,8 +940,9 @@ the commentary), while an isolation score in the extreme tail is independently
 eligible to trigger a look.
 
 The percentile is deliberately tighter than `contamination` — 0.5% versus 2% —
-so this path fires roughly 2–3 times per ticker per 500-day window rather than
-on every routine forest flag.
+so this path fires rarely rather than on every routine forest flag: ~2–3
+qualifying days per ticker per 500-day window, of which a given run sees one
+inside the 5-day recency window only a few percent of the time.
 
 **Why (c) exists.** A model breaching 40 times when 25 were expected is a real
 problem on a day with no anomaly at all. The old rule made this unreachable.
@@ -1456,6 +1471,7 @@ flattering one.
 | `test_escalation_backtest_alone_suffices` | Miscalibrated + 1.6× breaches with no anomaly escalates at `low` |
 | `test_escalation_priority_ordering` | Corroborated anomaly outranks uncorroborated, which outranks backtest-only |
 | `test_escalation_respects_max` | 5 eligible tickers → exactly 3 dispatched, highest priority first |
+| `test_escalation_ignores_old_anomalies` | A high-severity anomaly older than `recency_window_days` does not escalate; the same record inside the window does |
 | `test_guardrail_catches_misattribution` | NVDA's real VaR attributed to MSFT → `wrong_asset` |
 | `test_guardrail_catches_reversed_direction` | "volatility rose" when it fell → `wrong_direction` |
 | `test_guardrail_catches_external_causal` | "due to the Fed decision" → `unsupported_causal` |
@@ -1541,6 +1557,8 @@ top_anomalies_per_asset: 3
 guardrail_rel_tol: 0.01
 
 escalation:
+  recency_window_days: 5                 # paths (a)/(b) only see anomalies
+                                         # from the last N trading days
   iforest_escalation_percentile: 0.005   # 0.5% — tighter than contamination
   breach_excess_multiple: 1.5            # paths (a)/(c) corroboration
   max_investigations: 3

@@ -154,12 +154,12 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 ### T3.2 Escalation router ⭐
 - [ ] Three eligibility paths (Design §11.3):
-  - (a) `severity=="high"` and `agreement in ("both","zscore_only")`
-  - (b) `iforest_only` with isolation score in the bottom 0.5 percentile
+  - (a) `severity=="high"` and `agreement in ("both","zscore_only")`, observed within `recency_window_days`
+  - (b) `iforest_only` with isolation score in the bottom 0.5 percentile, observed within `recency_window_days`
   - (c) `status=="miscalibrated"` AND `n_breaches > 1.5 × expected`
 - [ ] Priority: corroborated anomaly → `high`; anomaly alone → `medium`; backtest alone → `low`
 - [ ] Cap at `max_investigations`, ties broken by severity then |score|
-- [ ] Tests: `test_escalation_iforest_extreme_path`, `test_escalation_iforest_routine_does_not`, `test_escalation_anomaly_alone_suffices`, `test_escalation_backtest_alone_suffices`, `test_escalation_priority_ordering`, `test_escalation_respects_max`, `test_context_ticker_cannot_escalate`
+- [ ] Tests: `test_escalation_iforest_extreme_path`, `test_escalation_iforest_routine_does_not`, `test_escalation_anomaly_alone_suffices`, `test_escalation_backtest_alone_suffices`, `test_escalation_priority_ordering`, `test_escalation_respects_max`, `test_escalation_ignores_old_anomalies`, `test_context_ticker_cannot_escalate`
 
 **Done when:** running against a known-turbulent window (Mar 2020) escalates at least one ticker, and a calm window escalates none or few.
 
