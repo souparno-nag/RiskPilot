@@ -1671,7 +1671,7 @@ flattering one.
 | `test_router_near_normal_zscore` | n ≥ 250, kurtosis below `fat_tail_kurtosis`, nothing miscalibrated → `"zscore"` |
 | `test_router_miscalibrated` | Any `"miscalibrated"` ticker → `"both"` |
 | `test_router_ignores_inconclusive` | `"inconclusive"` alone does **not** force `"both"` |
-| `test_escalation_requires_anomaly` | Miscalibration without a high-severity anomaly → not escalated |
+| `test_escalation_pvalue_alone_does_not` | `"miscalibrated"` status with breaches ≤ 1.5× expected and no recent anomaly → not escalated (a Kupiec p-value alone is never a trigger) |
 | `test_cache_invalidates_when_stale` | Cache older than TTL is not served |
 | `test_as_of_truncates_future_rows` | With a past `as_of`, no row in `MarketPanel` is dated after it |
 | `test_historical_run_not_flagged_stale` | A run with `as_of` = 2020-03-20 and data through that date routes `"proceed"`, not `"refetch"` |
