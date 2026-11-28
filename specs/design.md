@@ -488,7 +488,7 @@ class RiskPilotState(TypedDict, total=False):
 
     # compute stage
     snapshot: Optional[RiskSnapshot]
-    backtest: Optional[dict[str, KupiecResult]]
+    backtest: Optional[dict[str, BacktestResult]]
 
     # routing
     anomaly_method: Optional[str]     # "zscore" | "both"
