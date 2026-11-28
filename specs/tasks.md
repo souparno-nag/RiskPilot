@@ -111,8 +111,9 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] Variance-covariance VaR (**secondary comparison figure**) + `vcv_divergence`
 - [ ] Correlation and covariance matrices, `diversification_benefit`, `mean_pairwise_corr`
 - [ ] `PortfolioRisk.change` for `portfolio_var_95`, `portfolio_vol`, `diversification_benefit`, `mean_pairwise_corr`
-- [ ] Assert `diversification_benefit > 0` when all ρ < 1 (catches matrix misalignment)
-- [ ] Tests: `test_portfolio_var_diversification`, `test_portfolio_var_perfect_correlation`, `test_portfolio_var_method_consistency`, `test_context_ticker_excluded_from_portfolio_math`
+- [ ] **Do not assert** the historical `diversification_benefit > 0`. Historical VaR isn't subadditive, so it can be slightly negative on correct code; warn and display instead
+- [ ] Assert the **parametric** benefit `1.645 × (Σ wᵢσᵢ − √(wᵀΣw)) ≥ 0`, with σᵢ looked up by ticker (catches matrix misalignment; guaranteed by the triangle inequality)
+- [ ] Tests: `test_portfolio_var_diversification`, `test_portfolio_var_perfect_correlation`, `test_portfolio_var_method_consistency`, `test_vcv_diversification_nonnegative`, `test_context_ticker_excluded_from_portfolio_math`
 
 **Done when:** on synthetic normal data the two methods nearly agree; on fat-tailed data var-cov reads lower.
 

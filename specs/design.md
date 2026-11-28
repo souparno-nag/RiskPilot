@@ -628,8 +628,22 @@ just knowing that it does.
 ```
 sum(w_i * asset_var_95_i) - portfolio_var_95
 ```
-Should be positive whenever correlations are below 1. If it comes out
-negative, your weights or matrix alignment are wrong — good sanity assertion.
+**Don't assert this is positive.** Historical VaR is a quantile, not a
+coherent risk measure, and it is not subadditive. On real fat-tailed or
+skewed data the historical-simulation benefit can legitimately come out
+slightly negative even when every ρ < 1. Log a warning and show it on the
+dashboard (it's an interesting result, not a crash).
+
+The alignment sanity check moves to the parametric figure, where the
+inequality is guaranteed for long-only weights and any correlations:
+```
+sigma_i       = per-asset std, looked up BY TICKER
+vcv_div       = 1.645 * (sum(w_i * sigma_i) - sqrt(w.T @ Σ @ w))
+assert vcv_div >= -1e-12
+```
+`sqrt(wᵀΣw) ≤ Σ wᵢσᵢ` is the triangle inequality, so a negative value means
+the weight vector, Σ's column order, and the per-ticker σ disagree. That is
+the misalignment bug the original assertion was meant to catch.
 
 **Changes, for directional claims:**
 ```
@@ -1597,6 +1611,7 @@ flattering one.
 | `test_snapshot_change_matches_recompute` | `AssetRisk.change["vol_20d"]` equals vol_20d at `as_of` minus vol_20d recomputed at `as_of` − `direction_lag_days` |
 | `test_portfolio_var_diversification` | Portfolio VaR < weighted sum of asset VaRs when ρ < 1 |
 | `test_portfolio_var_perfect_correlation` | With ρ = 1, portfolio VaR ≈ weighted sum |
+| `test_vcv_diversification_nonnegative` | Parametric diversification benefit ≥ 0 on correctly aligned data; a hand-built 2-asset case (σ 1% vs 4%, weights 0.9/0.1, ρ 0.5) with Σ's columns swapped trips the assertion |
 | `test_portfolio_var_method_consistency` | Historical portfolio VaR on normal synthetic data ≈ var-cov figure (they should only diverge on fat tails) |
 | `test_kupiec_well_calibrated` | Synthetic 5% breach rate → `"calibrated"` |
 | `test_kupiec_miscalibrated` | Synthetic 20% breach rate → `"miscalibrated"` |
