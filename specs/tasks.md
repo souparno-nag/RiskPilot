@@ -36,8 +36,6 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 **Done when:** `pip install -r requirements.txt` succeeds in a clean venv and `pytest` runs (collecting zero tests).
 
-> Blocked: done-condition not yet verified. Waiting on the user to run `pip install -r requirements.txt` in the clean `.venv` and `pytest`, and report the result.
-
 > Note: Python is pinned to 3.12. `.python-version` (containing `3.12`) is committed; the venv is created with `python3.12 -m venv .venv` (gitignored).
 
 ### T0.2 Config files and loader
