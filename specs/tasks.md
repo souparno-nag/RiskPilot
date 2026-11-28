@@ -66,7 +66,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 **Done when:** `from riskpilot.models import *` imports cleanly; no logic yet.
 
 ### T1.2 Market data adapter — two-tier universe
-- [ ] `adapters/market_data.py` returning `MarketPanel`
+- [~] `adapters/market_data.py` returning `MarketPanel`
 - [ ] Resolve `universe = portfolio ∪ {benchmark} ∪ sector_etfs ∪ ⋃ peer_map.values()`
 - [ ] Fetch **`adj_close` AND `volume`** — three tools and the iforest `volume_z` feature need volume
 - [ ] Fetch `lookback_days + backtest_window` trading days, so the backtest has warm-up history before the lookback window
