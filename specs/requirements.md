@@ -221,11 +221,20 @@ and both are threaded through to `core/` and into the investigation subgraph.
 - Configurable lookback window (default: 2 years daily).
 - Handle missing data / delisted tickers gracefully (skip + log, don't crash).
 - Cache pulled data locally (parquet) to avoid repeated API calls during dev.
+- **Point-in-time runs.** Every run has an `as_of` date (default: today). The
+  adapter returns only rows dated on or before `as_of`, and every
+  date-relative rule downstream (staleness, recency, rolling windows) is
+  measured from `as_of`, never from the wall clock. Without this the eval
+  harness (§4.11), whose cases are historical dates, cannot run: every case
+  would read as stale data, and rows after the case date would leak into
+  the "current" snapshot.
 - **Cache invalidation is mandatory, not optional.** The cache records a fetch
-  timestamp and the last data date, and is invalidated when the fetch is older
-  than one trading day, or when the last data date is more than 3 business days
-  behind today. Every cache read logs the data's age, displayed on the
-  dashboard.
+  timestamp and the last data date. For a live run (`as_of` = today) it is
+  invalidated when the fetch is older than one trading day, or when the last
+  data date is more than 3 business days behind `as_of`. For a historical
+  run, rows up to `as_of` don't change, so the fetch-age rule doesn't apply:
+  the cache is valid if it covers the window ending at `as_of`. Every cache
+  read logs the data's age, displayed on the dashboard.
   - Rationale: an unbounded cache silently serves frozen prices forever, which
     manufactures exactly the stale-data condition §4.4 exists to detect. The
     detector would then be catching a bug in our own storage layer and

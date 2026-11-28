@@ -66,9 +66,10 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] Resolve `universe = portfolio ∪ {benchmark} ∪ sector_etfs ∪ ⋃ peer_map.values()`
 - [ ] Fetch **`adj_close` AND `volume`** — three tools and the iforest `volume_z` feature need volume
 - [ ] Parquet cache with `fetched_at` + `last_data_date`
-- [ ] TTL invalidation: fetch > 24h old, or last data date > 3 business days behind
+- [ ] **`as_of` support**: return only rows dated ≤ `as_of` (default today); every date rule measures from `as_of`, never the clock
+- [ ] TTL invalidation: live runs — fetch > 24h old, or last data date > 3 business days behind `as_of`; historical runs — valid if the cache covers the window ending at `as_of`
 - [ ] Context-ticker failures populate `unavailable` and **never raise**
-- [ ] Tests: `test_universe_includes_context_tickers`, `test_cache_invalidates_when_stale`, `test_panel_carries_volume`, `test_missing_context_ticker_does_not_fail_run`
+- [ ] Tests: `test_universe_includes_context_tickers`, `test_cache_invalidates_when_stale`, `test_panel_carries_volume`, `test_missing_context_ticker_does_not_fail_run`, `test_as_of_truncates_future_rows`, `test_historical_run_not_flagged_stale`
 
 **Done when:** fetching the example portfolio pulls ~15 tickers (5 holdings + benchmark + 3 ETFs + peers) and a deleted cache file triggers a refetch.
 
@@ -148,7 +149,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ### T3.1 State and deterministic routers
 - [ ] `graph/state.py`: `RiskPilotState` + `InvestigationState`
 - [ ] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
-- [ ] `data_quality_router` (bounded single refetch; context tickers exempt from staleness triggers)
+- [ ] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers)
 - [ ] `anomaly_method_router` — must **not** branch on `inconclusive`
 - [ ] Tests: `test_router_low_sample`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`
 

@@ -317,6 +317,7 @@ class MarketPanel:
                                    # check_volume_profile and volume_z
     portfolio_tickers: list[str]
     context_tickers: list[str]     # benchmark + sector ETFs + peers
+    as_of: date                    # no row is dated after this
     fetched_at: datetime
     last_data_date: date
     unavailable: dict[str, str]    # ticker → reason, for graceful degradation
@@ -455,6 +456,9 @@ class RiskPilotState(TypedDict, total=False):
     tickers: list[str]
     weights: dict[str, float]
     lookback_days: int
+    as_of: date                       # today for live runs; a past date for
+                                      # eval cases. All date-relative rules
+                                      # measure from here, never the clock.
 
     # data stage
     panel: Optional[MarketPanel]      # adj_close + volume, full universe
@@ -830,12 +834,18 @@ writer (max 2 retries) before rendering with flags.
 ### 11.1 `data_quality_router(state) -> str`
 
 ```
+lag = cfg.cache.max_data_lag_business_days          # 3
 if state["refetch_count"] >= 1:          return "proceed"   # loop guard
 if prices is None or len(prices) == 0:   return "refetch"
-if last_date < today - 5 business days:  return "refetch"   # stale cache
+if last_date < as_of - lag business days: return "refetch"  # stale cache
 if any column is constant over 5+ days:  return "refetch"   # frozen feed
 return "proceed"
 ```
+Staleness is measured from `state["as_of"]`, not today — otherwise every
+historical eval case reads as stale and triggers a pointless refetch. The lag
+comes from the same config value the cache uses, so the router and the cache
+can't disagree about what "stale" means. Only portfolio tickers are checked;
+context tickers are exempt (requirements §4.1).
 
 ### 11.2 `anomaly_method_router(state) -> str`
 
@@ -1355,6 +1365,10 @@ should be visible as such.
 **Expected summaries are written before running the system.** Writing them
 afterward converts the eval into a description of what the system already does.
 
+Each case's `as_of` is passed into the run as `state["as_of"]`, so the
+snapshot, backtest, anomaly scan, and escalation recency window all end on
+that date, and no later data is visible.
+
 ```yaml
 - id: covid_crash_2020
   stratum: high_vol
@@ -1493,6 +1507,8 @@ flattering one.
 | `test_router_ignores_inconclusive` | `"inconclusive"` alone does **not** force `"both"` |
 | `test_escalation_requires_anomaly` | Miscalibration without a high-severity anomaly → not escalated |
 | `test_cache_invalidates_when_stale` | Cache older than TTL is not served |
+| `test_as_of_truncates_future_rows` | With a past `as_of`, no row in `MarketPanel` is dated after it |
+| `test_historical_run_not_flagged_stale` | A run with `as_of` = 2020-03-20 and data through that date routes `"proceed"`, not `"refetch"` |
 | **Universe / wiring** | |
 | `test_universe_includes_context_tickers` | Fetch covers benchmark + sector ETFs + all peer_map values |
 | `test_context_ticker_excluded_from_portfolio_math` | Portfolio VaR and covariance use portfolio tickers only |
@@ -1533,6 +1549,8 @@ and having a test named for it is itself a talking point.
 tickers: [AAPL, MSFT, NVDA, JPM, XOM]
 weights: {AAPL: 0.25, MSFT: 0.25, NVDA: 0.20, JPM: 0.15, XOM: 0.15}
 lookback_days: 504          # ~2 trading years
+as_of: null                 # null = today (live run); a date = point-in-time
+                            # run. Eval cases set this per case.
 ```
 
 `config/thresholds.yaml`
@@ -1579,8 +1597,10 @@ investigator:
     XOM:  [CVX, COP]
 
 cache:
-  max_age_hours: 24              # refetch after one trading day
-  max_data_lag_business_days: 3  # stale if last date older than this
+  max_age_hours: 24              # live runs only: refetch after one
+                                 # trading day
+  max_data_lag_business_days: 3  # stale if last date is this far behind
+                                 # as_of; also used by data_quality_router
 
 llm:
   model: <set at build time>
