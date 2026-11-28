@@ -58,7 +58,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 1 — Data foundation
 
 ### T1.1 `models.py` — all dataclasses
-- [ ] Transcribe every dataclass from Design §8: `MarketPanel`, `AssetRisk`, `PortfolioRisk`, `RiskSnapshot`, `BacktestResult`, `AnomalyRecord`, `ToolCall`, `InvestigationResult`, `CommentaryDraft`, `ReviewVerdict`, `Claim`, `GuardrailReport`
+- [~] Transcribe every dataclass from Design §8: `MarketPanel`, `AssetRisk`, `PortfolioRisk`, `RiskSnapshot`, `BacktestResult`, `AnomalyRecord`, `ToolCall`, `InvestigationResult`, `CommentaryDraft`, `ReviewVerdict`, `Claim`, `GuardrailReport`
 - [ ] All `frozen=True`
 - [ ] `MarketPanel.universe` property
 
