@@ -80,7 +80,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ### T1.3 Returns
 - [ ] `core/returns.py`: log returns from **adjusted close**
 - [ ] Computed over the **full universe** — tools need peer/benchmark series
-- [ ] Drop tickers below `min_observations`, record in `unavailable`
+- [ ] Context tickers below `min_observations`: drop, record in `unavailable`. Portfolio tickers below it: abort the run with a clear error (never drop + renormalize)
 - [ ] Test: dividend/split date does not produce a fake return spike
 
 **Done when:** returns exist for every universe ticker with sufficient history.
@@ -155,7 +155,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ### T3.1 State and deterministic routers
 - [ ] `graph/state.py`: `RiskPilotState` + `InvestigationState`
 - [ ] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
-- [ ] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers)
+- [ ] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers; `"abort"` if a holding is still missing after the refetch)
+- [ ] Test: `test_missing_portfolio_ticker_aborts_run`
 - [ ] `anomaly_method_router` — two outputs, `"zscore"` (near-normal or low sample) and `"both"` (fat tails or miscalibrated); must **not** branch on `inconclusive`
 - [ ] `fat_tail_kurtosis` tuned on the eval set so the router actually splits cases
 - [ ] Tests: `test_router_low_sample`, `test_router_near_normal_zscore`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`

@@ -97,8 +97,8 @@ chain verifiable.
               stale/empty│          │ok
                     ┌────▼────┐     │
                     │ refetch │     │      (max 1 retry, then
-                    │ (bypass │     │       proceed degraded)
-                    │  cache) │     │
+                    │ (bypass │     │       proceed — or abort
+                    │  cache) │     │       if a holding is missing)
                     └────┬────┘     │
                          └─────┬────┘
                      ┌─────────▼──────────┐
@@ -575,8 +575,11 @@ log_returns[t] = ln(adj_close[t] / adj_close[t-1])
 Use **adjusted close** — raw close produces a fake −20% "return" on any
 dividend or split date, which would then be flagged as an anomaly.
 
-Drop the first NaN row. Drop tickers with fewer than `MIN_OBS` (default 250)
-valid observations and record them in `data_quality["missing"]`.
+Drop the first NaN row. Context tickers with fewer than `MIN_OBS` (default
+250) valid observations are dropped and recorded in `data_quality["missing"]`
+and `panel.unavailable`. A *portfolio* ticker below `MIN_OBS` is not dropped:
+it stops the run (§11.1, §17), because dropping it would silently
+renormalize the weights.
 
 ### 10.2 Risk metrics (`core/risk.py`)
 
@@ -900,8 +903,11 @@ writer (max 2 retries) before rendering with flags.
 
 ```
 lag = cfg.cache.max_data_lag_business_days          # 3
-if state["refetch_count"] >= 1:          return "proceed"   # loop guard
+missing = portfolio tickers absent, or below min_observations
+if state["refetch_count"] >= 1:                     # loop guard
+    return "abort" if missing else "proceed"
 if prices is None or len(prices) == 0:   return "refetch"
+if missing:                              return "refetch"
 if last_date < as_of - lag business days: return "refetch"  # stale cache
 if any column is constant over 5+ days:  return "refetch"   # frozen feed
 return "proceed"
@@ -911,6 +917,11 @@ historical eval case reads as stale and triggers a pointless refetch. The lag
 comes from the same config value the cache uses, so the router and the cache
 can't disagree about what "stale" means. Only portfolio tickers are checked;
 context tickers are exempt (requirements §4.1).
+
+`"abort"` routes to END with the missing holdings in `state["errors"]`.
+Portfolio math without a holding would mean renormalizing the weights, and
+§16 forbids that, so the run stops with a clear error instead of producing
+quietly wrong numbers.
 
 ### 11.2 `anomaly_method_router(state) -> str`
 
@@ -1669,6 +1680,7 @@ flattering one.
 | `test_context_ticker_excluded_from_portfolio_math` | Portfolio VaR and covariance use portfolio tickers only |
 | `test_context_ticker_cannot_escalate` | A context ticker with an extreme move is never escalated |
 | `test_missing_context_ticker_does_not_fail_run` | Peer fetch failure → tool returns error into evidence, run completes |
+| `test_missing_portfolio_ticker_aborts_run` | Holding still absent after the refetch → router returns `"abort"`, error names it, `compute_risk` never runs, weights never renormalized |
 | `test_panel_carries_volume` | `MarketPanel.volume` is populated and reaches `InvestigationState` |
 | `test_all_tools_runnable_from_send_payload` | Every one of the 8 tools executes against the exact dict `escalation_router` dispatches — the regression guard for the three tools that were unreachable |
 | `test_peer_map_completeness_validated` | A portfolio ticker missing from `peer_map` fails at load |
@@ -1796,9 +1808,9 @@ contains duplicates.
 
 | Failure | Handling | User sees |
 |---|---|---|
-| yfinance returns empty | Router → refetch once, then proceed | Banner: data unavailable for N tickers |
-| Single ticker missing | Drop from universe, renormalize weights, log | Note listing dropped tickers |
-| < min_observations rows | Exclude from portfolio math, keep in per-asset if possible | Ticker greyed out in table |
+| yfinance returns empty | Router → refetch once; if holdings are still missing, abort before `compute_risk` | Error naming the missing holdings |
+| Portfolio ticker missing after refetch | Abort before `compute_risk`. **Never** drop and renormalize weights (§16) | Error naming the holding: fix the symbol or remove it from the config |
+| Portfolio ticker < min_observations rows | Abort, same as missing | Error naming the holding and its row count |
 | Covariance matrix singular | Fall back to diagonal (variance-only) | Warning: diversification benefit unavailable |
 | Kupiec edge case (0 or all breaches) | Return `calibrated=False` with note | ⚠ badge with explanation |
 | OpenRouter 429 | Backoff retry ×3 | Spinner continues |

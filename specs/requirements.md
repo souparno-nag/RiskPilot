@@ -230,7 +230,11 @@ and both are threaded through to `core/` and into the investigation subgraph.
   can test every day of the lookback window. Risk metrics and anomaly
   detection use the lookback window only; the warm-up rows feed only the
   backtest's estimation windows.
-- Handle missing data / delisted tickers gracefully (skip + log, don't crash).
+- Handle missing data / delisted tickers gracefully, never with a crash.
+  Context tickers: skip + log. Portfolio tickers: stop the run with a clear
+  error naming the holding. Skipping a holding would mean renormalizing the
+  weights, which produces portfolio VaR that is wrong in a way nobody
+  notices.
 - Cache pulled data locally (parquet) to avoid repeated API calls during dev.
 - **Point-in-time runs.** Every run has an `as_of` date (default: today). The
   adapter returns only rows dated on or before `as_of`, and every
@@ -846,7 +850,9 @@ stated rule rather than by intuition, and the rule is written down in
 - **Config over hardcoding**: tickers, thresholds, lookback windows should be
   adjustable without editing core logic.
 - **Graceful degradation**: a failed data pull or LLM call shouldn't crash the
-  whole pipeline — log and continue where possible.
+  whole pipeline — log and continue where possible. A missing portfolio
+  holding is the one case where continuing isn't possible without silently
+  renormalizing weights; the run stops with a clear error instead (§4.1).
 - **Explainability**: every risk number and anomaly flag shown on the
   dashboard should be traceable back to the data that produced it.
 
