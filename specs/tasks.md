@@ -128,8 +128,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] Christoffersen independence (LR_ind, df=1)
 - [ ] Three-state status: `calibrated` / `miscalibrated` / `inconclusive`
 - [ ] `low_power_warning` when `n_breaches < 25`
-- [ ] Edge cases: 0 breaches, all breaches → `inconclusive`, no `log(0)` crash
-- [ ] Tests: `test_backtest_no_lookahead` ⭐, `test_kupiec_well_calibrated`, `test_kupiec_miscalibrated`, `test_kupiec_low_sample_inconclusive`, `test_kupiec_zero_breaches`, `test_christoffersen_detects_clustering` ⭐
+- [ ] Edge cases: log-likelihoods via `xlogy`, no `log(0)` crash; 0 breaches → `inconclusive`, all breaches → `miscalibrated`; Christoffersen with no transitions → `independent=True` + note
+- [ ] Tests: `test_backtest_no_lookahead` ⭐, `test_kupiec_well_calibrated`, `test_kupiec_miscalibrated`, `test_kupiec_low_sample_inconclusive`, `test_kupiec_zero_breaches`, `test_kupiec_all_breaches_miscalibrated`, `test_christoffersen_no_transitions`, `test_christoffersen_detects_clustering` ⭐
 
 **Done when:** `test_backtest_no_lookahead` passes — altering data after index `t` leaves the VaR estimate at `t` unchanged.
 

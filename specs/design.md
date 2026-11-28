@@ -688,8 +688,14 @@ p  = 1 - confidence           # 0.05
 LR_uc = -2 * ln( ((1-p)^(n-x) * p^x) / ((1-π)^(n-x) * π^x) )
 p_value = 1 - chi2.cdf(LR_uc, df=1)
 ```
-Guard the edge cases: `x == 0` or `x == n` makes `ln(0)` blow up — clamp π or
-return status `inconclusive` with a note.
+Guard the edge cases: `x == 0` or `x == n` puts a `0^0` / `ln(0)` term in the
+likelihood. Compute the log-likelihoods with the `0·ln(0) = 0` convention
+(`scipy.special.xlogy`) so LR stays finite, then let the three-state rule
+below decide, with a note attached:
+- `x == 0` → `inconclusive` (caught by the `x < 5` rule; zero breaches says
+  the model may be too conservative, but n≈500 can't tell that apart from luck)
+- `x == n` → `miscalibrated`. A model breached every day has clearly failed,
+  and calling it `inconclusive` would hide the worst possible result.
 
 **Christoffersen independence test** — Kupiec is blind to clustering, and
 clustered breaches mean the model fails precisely when it matters. Count
@@ -705,6 +711,11 @@ LR_ind = -2 * ln( ((1-π)^(n_00+n_10) * π^(n_01+n_11)) /
 p_ind  = 1 - chi2.cdf(LR_ind, df=1)
 independent = p_ind > 0.05
 ```
+Edge cases: use `xlogy` here too. If `n_10 + n_11 == 0` (no breach day is
+followed by another test day) or `n_00 + n_01 == 0` (every day breached), one
+of π_0 / π_1 is undefined. There are no transitions to test, so set
+`LR_ind = 0`, `independent = True`, and attach a note, rather than dividing
+by zero.
 Combined conditional coverage: `LR_cc = LR_uc + LR_ind`, df=2.
 
 **Three-state status, not a boolean** — this is the important part:
@@ -1627,7 +1638,9 @@ flattering one.
 | `test_kupiec_well_calibrated` | Synthetic 5% breach rate → `"calibrated"` |
 | `test_kupiec_miscalibrated` | Synthetic 20% breach rate → `"miscalibrated"` |
 | `test_kupiec_low_sample_inconclusive` | n_breaches < 5 → `"inconclusive"`, not a pass or fail |
-| `test_kupiec_zero_breaches` | No divide-by-zero / log-of-zero crash |
+| `test_kupiec_zero_breaches` | No divide-by-zero / log-of-zero crash; status `"inconclusive"` |
+| `test_kupiec_all_breaches_miscalibrated` | Every test day breached → finite LR, status `"miscalibrated"` |
+| `test_christoffersen_no_transitions` | Zero or all breaches → `LR_ind = 0`, `independent=True`, note set, no crash |
 | `test_christoffersen_detects_clustering` | Breaches forced into one run → `independent=False` while Kupiec still passes (proves the tests are complementary) |
 | `test_backtest_no_lookahead` | VaR at index t unchanged when data after t is altered |
 | `test_backtest_test_period_spans_lookback` | With warm-up history present, `n_days == lookback_days` |
@@ -1812,7 +1825,7 @@ contains duplicates.
 | Portfolio ticker missing after refetch | Abort before `compute_risk`. **Never** drop and renormalize weights (§16) | Error naming the holding: fix the symbol or remove it from the config |
 | Portfolio ticker < min_observations rows | Abort, same as missing | Error naming the holding and its row count |
 | Covariance matrix singular | Fall back to diagonal (variance-only) | Warning: diversification benefit unavailable |
-| Kupiec edge case (0 or all breaches) | Return `calibrated=False` with note | ⚠ badge with explanation |
+| Kupiec edge case (0 or all breaches) | Finite LR via `xlogy`; 0 breaches → `inconclusive`, all breaches → `miscalibrated`, note attached | ⚠ badge with explanation |
 | OpenRouter 429 | Backoff retry ×3 | Spinner continues |
 | OpenRouter terminal failure | Node returns None, appends to errors | Dashboard shows metrics, commentary section shows failure notice |
 | Reviewer returns malformed JSON | Retry once, then inconclusive | ⚠ Review inconclusive |
