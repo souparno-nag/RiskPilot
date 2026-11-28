@@ -592,7 +592,9 @@ correction loop, not judgment; describe it as such.
   not a rubber stamp, a real second pass.
 - The reviewer returns one of **three** verdicts:
   - **Disagree**: name a specific error, unsupported claim, or materially
-    important omission, and provide corrected text.
+    important omission, and provide corrected text for each affected section
+    (portfolio summary or a specific ticker). Unaffected sections keep the
+    draft's text.
   - **Commit**: affirm the draft is accurate, and add one new supporting
     observation drawn from the data that the draft did not mention.
   - **Affirm**: the draft is accurate and complete, and there is no

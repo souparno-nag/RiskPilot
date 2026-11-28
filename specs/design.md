@@ -436,7 +436,10 @@ class CommentaryDraft:
 class ReviewVerdict:
     verdict: Literal["commit", "disagree", "affirm"]
     reasoning: str
-    revised_text: Optional[str]       # only on "disagree"
+    revised_sections: Optional[dict[str, str]]  # only on "disagree". Keys
+                                      # are "portfolio_summary" or a ticker
+                                      # from draft.per_asset; sections not
+                                      # listed keep the draft's text
     added_observation: Optional[str]  # only on "commit"
     inconclusive: bool                # validation failed twice
     model: str
@@ -1417,7 +1420,7 @@ Return exactly one verdict:
 DISAGREE — the draft contains a factual error, a number unsupported by
 DATA, a causal claim (DATA contains no causal information), or omits a
 materially important risk present in DATA. Name the specific problem and
-supply corrected text.
+supply corrected text for each affected section.
 
 COMMIT — the draft is accurate, AND there is a substantive observation in
 DATA it failed to mention. State that observation.
@@ -1429,7 +1432,8 @@ Do not manufacture a disagreement or a trivial restatement in order to
 avoid AFFIRM. AFFIRM is the correct answer for a good draft.
 
 Return JSON: {"verdict": "...", "reasoning": "...",
-              "revised_text": "...", "added_observation": "..."}
+              "revised_sections": {"<portfolio_summary | TICKER>": "..."},
+              "added_observation": "..."}
 ```
 
 **Why three verdicts** — the published DoC protocol forces disagree-or-commit,
@@ -1440,15 +1444,23 @@ a truthful exit. The cost is that a lazy model may over-select it, which is
 exactly why the rate is measured rather than assumed.
 
 **Response validation** (prompt instructions don't guarantee compliance):
-- `disagree` with empty `revised_text` → malformed, retry once.
+- `disagree` with empty `revised_sections`, or with a key that isn't
+  `portfolio_summary` or a ticker in the draft → malformed, retry once.
 - `commit` with empty `added_observation` → same.
 - Second failure → record `affirm` with an `inconclusive` note; let the
   guardrail carry the weight.
 
-**Final text selection:** `disagree` → `revised_text` renders with the
-objection shown alongside; `commit` → draft renders with `added_observation`
-appended; `affirm` → draft renders unchanged. Verdict and reasoning are always
-displayed.
+**Final text selection:** `disagree` → each section in `revised_sections`
+replaces that section of the draft, the rest render unchanged, and the
+objection is shown alongside; `commit` → draft renders with
+`added_observation` appended; `affirm` → draft renders unchanged. Verdict and
+reasoning are always displayed. A single `revised_text` string can't do
+this: the draft is structured (`portfolio_summary` + `per_asset`), and one
+flat string can't say which section it replaces.
+
+**The guardrail checks the final text**, the version that will render after
+the reviewer's revisions or addition, not the writer's draft. Reviewer text is
+LLM output like any other and gets no exemption.
 
 **Instrumentation (required, feeds §14):** every run appends to
 `eval/reviewer_log.jsonl` — verdict, reasoning, whether the guardrail passed,
