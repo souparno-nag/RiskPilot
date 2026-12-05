@@ -202,7 +202,8 @@ would wait forever for a forest that never runs on `"zscore"`. On `"both"`
 the two run in the same step, so the merge runs once. The merge node writes
 `merged_anomalies` and `anomaly_method` (`"both"` exactly when the forest
 ran). `python -m riskpilot.graph.build [--as-of DATE]` runs it headless and
-prints the result.
+prints the result. The investigation stage is wired only when `build_graph`
+gets an `llm` (§12.0 "Wiring (T5.2)").
 
 ## 5. Data flow contract
 
@@ -1675,23 +1676,30 @@ def select_escalations(state: RiskPilotState) -> dict:      # a NODE
             "escalated_tickers": [e.ticker for e in ranked]}
 
 
-def escalation_router(state: RiskPilotState):               # an EDGE
-    escalated = state["escalations"]
+def escalation_router(state: RiskPilotState, cfg):          # an EDGE
+    escalated = state.get("escalations") or []
     if not escalated:
-        return "write_commentary"
-    return [Send("investigate", {
-                "ticker": t.ticker,
-                "trigger": t.trigger,
-                "priority": t.priority,
-                "snapshot": state["snapshot"],
-                "returns": state["returns"],      # FULL universe
-                "panel":   state["panel"],        # prices + volume
-                "backtest": state["backtest"],
-                "peers":   PEER_MAP.get(t.ticker, []),
-                "benchmark": BENCHMARK,
-                "evidence": [], "iteration": 0, "called_signatures": [],
-            }) for t in escalated]
+        return END              # T6.1: "write_commentary"
+    return [Send("investigate", investigation_payload(e, state, cfg))
+            for e in escalated]
+
+
+def investigation_payload(e, state, cfg) -> InvestigationState:
+    return {"ticker": e.ticker,
+            "trigger": e.trigger,
+            "priority": e.priority,
+            "snapshot": state["snapshot"],
+            "returns": state["returns"],      # FULL universe
+            "panel":   state["panel"],        # prices + volume
+            "backtest": state["backtest"],
+            "peers":   list(peer_map.get(e.ticker, ())),
+            "benchmark": benchmark_ticker,
+            "evidence": [], "iteration": 0, "called_signatures": [],
+            "hypothesis_trace": []}
 ```
+Both are in `graph/routers.py` (T5.2); `peer_map` and `benchmark_ticker`
+come from `cfg.thresholds.investigator`. The frames are passed by
+reference, not copied: the subgraph only reads them.
 `panel`, `backtest`, `peers`, and `benchmark` are all required. An earlier
 draft passed only `snapshot` and `returns`, which left three of the eight tools
 unable to run and both context-ticker tools with nothing to compare against.
@@ -1704,15 +1712,26 @@ can only choose where to go next; it cannot write state. If the ranking ran
 inside `escalation_router`, `escalated_tickers` would never be set, and the
 writer prompt's `ESCALATED:` line (§12.2) would always be empty.
 
-**`investigate` is a wrapper node, not the compiled subgraph itself:**
+**`investigate` is a wrapper node, not the compiled subgraph itself**
+(`graph/nodes.py`):
 ```python
-def investigate(payload: InvestigationState) -> dict:
-    final = investigator_graph.invoke(
-        payload, config={"recursion_limit": RECURSION_LIMIT})
-    return {"investigations": [final["result"]]}   # ONLY the reducer key
+def investigate(payload: InvestigationState, cfg, investigator) -> dict:
+    try:
+        final = investigator.invoke(
+            payload, config={"recursion_limit": RECURSION_LIMIT})
+        result = final["result"]
+    except Exception as e:          # this ticker only; other branches run on
+        result = unavailable_investigation(payload["ticker"], str(e))
+    return {"investigations": [result]}   # ONLY the reducer key
 
-graph.add_node("investigate", investigate)
+graph.add_node("investigate", partial(investigate, cfg=cfg,
+                                      investigator=build_investigator(cfg, llm)))
 ```
+`unavailable_investigation` is an `inconclusive`/`low` result with
+`terminated_by="error"`, no evidence, and the failure in `reasoning`
+("Investigation unavailable: ..."). It covers the subgraph raising and
+`recursion_limit` being hit. A failed LLM call doesn't reach it: the
+subgraph handles that itself (T5.1).
 Adding `investigator_graph` directly as the node breaks in two ways:
 1. A subgraph node writes back every key it shares with the parent schema:
    `snapshot`, `returns`, `panel`, and `backtest`. Those parent keys have no
@@ -1725,10 +1744,14 @@ Adding `investigator_graph` directly as the node breaks in two ways:
 The wrapper returns only `investigations`, which has the `operator.add`
 reducer, so N parallel branches merge cleanly.
 
-**Until T5.2** (T3.3 wiring), `escalation_router` in `graph/routers.py`
-returns `END` whatever was escalated. There is no investigator or writer to
-dispatch to yet, so the deterministic run ends after `select_escalations`
-with `escalations` and `escalated_tickers` already in state.
+**Wiring (T5.2).** `build_graph(cfg, *, fetch, llm=None)`. With an `llm`
+(an `LLMClient`, or a fake in tests) the edge after `select_escalations` is
+`escalation_router`, with `investigate → END`. Until the writer exists
+(T6.1), both that edge and the no-escalation branch end the run. With
+`llm=None`, the default, the graph ends after `select_escalations` with
+`escalations` written and no investigations. So the dashboard and
+`python -m riskpilot.graph.build` make no paid calls until T5.3 connects a
+real model.
 
 #### Prompt (`prompts/investigator.txt`)
 
@@ -2376,7 +2399,7 @@ contains duplicates.
 | Whole-run budget (180 s) exhausted | Abandon remaining LLM stages | Metrics render; commentary section shows timeout notice |
 | Diagnostic tool raises | Structured error in `result_values`, loop continues | Tool row shows failure in the chain |
 | Investigator repeats identical call | Refusal note returned instead of re-running | Visible in evidence chain |
-| One investigation fails entirely | Other `Send` branches unaffected (checkpointed) | That ticker shows "investigation unavailable" |
+| One investigation fails entirely | The `investigate` wrapper catches it and returns a `terminated_by="error"` result for that ticker; other `Send` branches unaffected | That ticker shows "investigation unavailable" |
 | Investigator timeout (60s) | Abandon, `terminated_by="error"` | Metrics shown without investigation |
 | Self-correction exhausts 2 retries | Render with guardrail flags | ⚠ badge + retry count |
 | Guardrail finds unverified claims | Render anyway, flagged | ⚠ N unverified claims + detail expander |

@@ -305,14 +305,16 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > The prompt is a minimal inline template (`render_prompt`) for now. The `prompts/investigator.txt` file, the 60 s timeout and the log are T5.3. The checkpointer and `recursion_limit` at invoke time are for T5.2's `investigate` wrapper (`build_investigator(cfg, llm)`).
 
 ### T5.2 Send fan-out
-- [~] `escalation_router` returns `[Send("investigate", {...}) for t in escalated]`
-- [ ] Payload includes `ticker`, `trigger`, `priority`, `snapshot`, `returns`, **`panel`**, **`backtest`**, **`peers`**, **`benchmark`**
-- [ ] `investigate` is a **wrapper node** that invokes the subgraph and returns only `{"investigations": [result]}`. Adding the compiled subgraph directly writes `snapshot`/`returns`/`panel`/`backtest` back from every branch, which raises `InvalidUpdateError` with ≥2 parallel branches
-- [ ] Results merge into `state["investigations"]` via reducer
+- [x] `escalation_router` returns `[Send("investigate", {...}) for t in escalated]`
+- [x] Payload includes `ticker`, `trigger`, `priority`, `snapshot`, `returns`, **`panel`**, **`backtest`**, **`peers`**, **`benchmark`**
+- [x] `investigate` is a **wrapper node** that invokes the subgraph and returns only `{"investigations": [result]}`. Adding the compiled subgraph directly writes `snapshot`/`returns`/`panel`/`backtest` back from every branch, which raises `InvalidUpdateError` with ≥2 parallel branches
+- [x] Results merge into `state["investigations"]` via reducer
   > Note from T1.2: extend `test_panel_carries_volume` to assert `panel.volume` reaches the `Send` payload.
-- [ ] Tests: `test_send_fanout_count`, `test_investigations_reducer_merges`, `test_parallel_investigations_no_update_conflict`, `test_escalated_tickers_populated`, `test_all_tools_runnable_from_send_payload` ⭐
+- [x] Tests: `test_send_fanout_count`, `test_investigations_reducer_merges`, `test_parallel_investigations_no_update_conflict`, `test_escalated_tickers_populated`, `test_all_tools_runnable_from_send_payload` ⭐
 
 **Done when:** `test_all_tools_runnable_from_send_payload` passes — every tool executes against the exact dict the router dispatches.
+
+> Done: `test_all_tools_runnable_from_send_payload` passes. All 8 tools run with no error against each `Send.arg` that `escalation_router` returns, on a 3-escalation run. 10 tests in `tests/test_fanout.py` (fake prices and a scripted fake LLM), plus `test_panel_carries_volume` extended to the `Send` payload. `test_parallel_investigations_no_update_conflict` also shows that adding the compiled subgraph directly raises `InvalidUpdateError`. The wrapper turns a branch that raises into a `terminated_by="error"` result for that ticker only (§17). `build_graph(cfg, fetch=, llm=None)`: with no `llm` the run ends after `select_escalations` as before, so the dashboard and headless run make no paid calls until T5.3. With no writer yet, `investigate` and the no-escalation branch both go to END. Design §4, §12.0 and §17 updated.
 
 > ⭐ This test asserts the contract between dispatch and tools. An earlier draft left three tools unreachable because the payload omitted `panel`, and two more with nothing to compare against. It catches that whole class before any of it costs you debugging time.
 

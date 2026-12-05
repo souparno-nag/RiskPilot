@@ -12,7 +12,8 @@ from riskpilot.adapters import market_data as md
 from riskpilot.adapters.config_loader import load_config
 from riskpilot.core.diagnostics import call_tool
 from riskpilot.core.returns import compute_returns
-from riskpilot.graph.routers import data_quality_router
+from riskpilot.graph.routers import data_quality_router, escalation_router
+from riskpilot.models import Escalation
 
 TZ = dt.timezone.utc
 NOW = dt.datetime(2026, 11, 27, 22, 0, tzinfo=TZ)  # Friday evening, after the close
@@ -142,6 +143,14 @@ def test_panel_carries_volume(cfg, tmp_path):
     # Volume survives the cache round-trip too.
     cached = fetch(cfg, tmp_path, FakeDownloader(), now=NOW + dt.timedelta(hours=1))
     pd.testing.assert_frame_equal(cached.volume, panel.volume, check_freq=False)
+
+    # ...and reaches InvestigationState: the Send payload carries the panel (T5.2).
+    escalation = Escalation("NVDA", "anomaly_high", "medium", {})
+    state = {"panel": panel, "returns": None, "snapshot": None, "backtest": {}, "escalations": [escalation]}
+    (send,) = escalation_router(state, cfg)
+    assert send.arg["panel"].volume is panel.volume
+    vol_call = call_tool("check_volume_profile", {"ticker": "NVDA", "date": "2026-11-27"}, send.arg)
+    assert vol_call.error is None and vol_call.result_values["volume"] > 0
 
 
 def test_missing_context_ticker_does_not_fail_run(cfg, tmp_path):

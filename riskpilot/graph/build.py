@@ -1,4 +1,4 @@
-"""Main graph assembly (Design §4), deterministic stages only (T3.3).
+"""Main graph assembly (Design §4).
 
     START → fetch_data ─data_quality_router─┬─ proceed → compute_risk
                  ▲                           ├─ refetch → refetch ─┐ (once)
@@ -6,11 +6,14 @@
                                              └─ abort → abort_run → END
     compute_risk → backtest_var ─anomaly_method_router─┬─ zscore
                                                        └─ zscore ∥ iforest
-    → merge_anomalies → select_escalations ─escalation_router→ END
+    → merge_anomalies → select_escalations ─escalation_router─┬─ none → END
+                                                              └─ Send ×N → investigate → END
 
-The investigator subgraph and the LLM stages come later. Until then
-`escalation_router` ends the run after ``select_escalations``, escalated or
-not.
+``investigate`` (one per escalated ticker, in parallel) runs only when
+`build_graph` is given an ``llm``. Without one the run ends after
+``select_escalations`` with ``escalations`` written and no investigations,
+so nothing here makes a paid call unless asked to. The commentary stages
+(T6.1) will follow ``investigate`` and the no-escalation branch.
 
 Headless run (real data through yfinance and the parquet cache)::
 
@@ -38,6 +41,7 @@ from riskpilot.graph.routers import (
     escalation_router,
 )
 from riskpilot.graph.state import RiskPilotState
+from riskpilot.graph.subgraph import LLM, build_investigator
 
 __all__ = ["build_graph", "initial_state", "run", "format_result", "main"]
 
@@ -51,11 +55,22 @@ def _detectors(state: RiskPilotState, cfg: RiskPilotConfig) -> list[str]:
     return ["zscore"]
 
 
-def build_graph(cfg: RiskPilotConfig, *, fetch: nodes.Fetch = nodes.default_fetch):
+def _end(state: RiskPilotState) -> str:
+    return END
+
+
+def build_graph(
+    cfg: RiskPilotConfig,
+    *,
+    fetch: nodes.Fetch = nodes.default_fetch,
+    llm: LLM | None = None,
+):
     """The compiled main graph for ``cfg``.
 
     ``fetch`` is the market-data call (`market_data.fetch_panel`'s shape):
     the dashboard passes its Streamlit-cached fetch, tests a fake one.
+    ``llm`` drives the investigators (`LLMClient` or a test fake); ``None``
+    skips the investigation stage.
     Raises ``ValueError`` here, before any fetch, if the VaR levels or vol
     windows in config don't match the `AssetRisk` fields.
     """
@@ -71,6 +86,9 @@ def build_graph(cfg: RiskPilotConfig, *, fetch: nodes.Fetch = nodes.default_fetc
     g.add_node("iforest", partial(nodes.iforest, cfg=cfg))
     g.add_node("merge_anomalies", nodes.merge_anomalies)
     g.add_node("select_escalations", partial(nodes.select_escalations, cfg=cfg))
+    if llm is not None:
+        investigator = build_investigator(cfg, llm)
+        g.add_node("investigate", partial(nodes.investigate, cfg=cfg, investigator=investigator))
 
     dq = partial(data_quality_router, cfg=cfg)
     g.add_edge(START, "fetch_data")
@@ -85,7 +103,12 @@ def build_graph(cfg: RiskPilotConfig, *, fetch: nodes.Fetch = nodes.default_fetc
     g.add_edge("zscore", "merge_anomalies")
     g.add_edge("iforest", "merge_anomalies")
     g.add_edge("merge_anomalies", "select_escalations")
-    g.add_conditional_edges("select_escalations", escalation_router, [END])
+    if llm is None:
+        g.add_conditional_edges("select_escalations", _end, [END])
+    else:
+        router = partial(escalation_router, cfg=cfg)
+        g.add_conditional_edges("select_escalations", router, ["investigate", END])
+        g.add_edge("investigate", END)  # T6.1: → write_commentary
     return g.compile()
 
 
@@ -111,9 +134,10 @@ def run(
     *,
     as_of: dt.date | None = None,
     fetch: nodes.Fetch = nodes.default_fetch,
+    llm: LLM | None = None,
 ) -> RiskPilotState:
     """Build the graph and invoke it once; returns the final state."""
-    return build_graph(cfg, fetch=fetch).invoke(initial_state(cfg, as_of))
+    return build_graph(cfg, fetch=fetch, llm=llm).invoke(initial_state(cfg, as_of))
 
 
 # --------------------------------------------------------------------------
@@ -206,6 +230,15 @@ def format_result(state: RiskPilotState) -> str:
         a = e.trigger["anomaly"]
         why = f"{a.observed_on} {a.metric} {a.agreement}" if a is not None else "backtest"
         out.append(f"  {e.ticker:6} {e.source:16} {e.priority:6} {why}")
+
+    investigations = state.get("investigations") or []
+    if investigations:
+        out += ["", f"Investigations: {len(investigations)}"]
+        for r in investigations:
+            out.append(
+                f"  {r.ticker:6} {r.hypothesis:14} {r.confidence:6} {r.terminated_by:13}"
+                f" {r.n_iterations} tool calls"
+            )
     return "\n".join(out)
 
 

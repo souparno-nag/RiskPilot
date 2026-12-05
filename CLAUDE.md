@@ -29,7 +29,7 @@ Phase 4 is done: T4.1 (diagnostic tools, confirmed on real data by the
 user's `eval/diagnostics_check.py` runs), T4.2 (OpenRouter adapter, mocked
 HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
 (guardrail checks 1–3). In Phase 5, T5.1 (investigator subgraph, mocked
-LLM) is done. Next is T5.2. `tasks.md`
+LLM) and T5.2 (`Send` fan-out) are done. Next is T5.3. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
@@ -84,10 +84,13 @@ What's in place and expected by later tasks:
   `escalations` + `escalated_tickers`. The `Send`-based
   `escalation_router` is T5.2. `eval/escalation_check.py` runs the
   deterministic pipeline on real data for any `as_of`.
-- **Graph:** `riskpilot.graph.build.build_graph(cfg, fetch=...)` /
-  `run(cfg, as_of=..., fetch=...)` wire every deterministic node (design
-  §4). `escalation_router` returns END for now; T5.2 replaces it with the
-  `Send` fan-out to `investigate`. The merge node writes `merged_anomalies`
+- **Graph:** `riskpilot.graph.build.build_graph(cfg, fetch=..., llm=None)` /
+  `run(cfg, as_of=..., fetch=..., llm=None)` wire every node (design §4).
+  With an `llm`, `escalation_router` sends one `Send("investigate",
+  investigation_payload(...))` per escalation. `investigate` (in `nodes.py`)
+  wraps the subgraph and returns only `investigations`, and it goes to END
+  until T6.1 adds the writer. With `llm=None` (the dashboard and headless
+  run, for now) the graph ends after `select_escalations`. The merge node writes `merged_anomalies`
   (the `anomalies` reducer stays raw). Headless:
   `python -m riskpilot.graph.build [--as-of DATE]`. In tests, pass a fake
   `fetch` (see `tests/test_build.py`).
@@ -113,8 +116,8 @@ What's in place and expected by later tasks:
   payload and `config={"recursion_limit": ...}`; the final state's `result`
   is the `InvestigationResult`. `tool_node` calls `diagnostics.call_tool`
   through the module, so tests can spy on it. Tests use a scripted fake LLM
-  (`ScriptedLLM` in `tests/test_investigator.py`). T5.2 wraps the subgraph in
-  the `investigate` node.
+  (`ScriptedLLM` in `tests/test_investigator.py`; the thread-safe
+  `TickerLLM` in `tests/test_fanout.py` for parallel branches).
 - **Model and key live in `.env`** (gitignored): `OPENROUTER_API_KEY` and
   `OPENROUTER_MODEL`, which overrides `llm.model` (still `null` in config).
   Never print the key. Every real API call still needs the user's go-ahead.

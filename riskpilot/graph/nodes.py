@@ -16,15 +16,19 @@ reaches the graph.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
+from typing import Any
 
 from riskpilot.adapters import market_data
 from riskpilot.adapters.config_loader import RiskPilotConfig
 from riskpilot.core import anomaly, backtest, escalation, risk
 from riskpilot.core import returns as core_returns
 from riskpilot.graph.routers import frozen_holdings, missing_holdings
-from riskpilot.graph.state import RiskPilotState
-from riskpilot.models import MarketPanel
+from riskpilot.graph.state import InvestigationState, RiskPilotState
+from riskpilot.models import InvestigationResult, MarketPanel
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "BACKTEST_CONFIDENCE",
@@ -40,6 +44,8 @@ __all__ = [
     "iforest",
     "merge_anomalies",
     "select_escalations",
+    "investigate",
+    "unavailable_investigation",
 ]
 
 BACKTEST_CONFIDENCE = 0.95  # the backtest runs at 95% (§10.3, `BacktestResult.confidence`)
@@ -239,3 +245,50 @@ def select_escalations(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
         max_investigations=esc.max_investigations,
     )
     return {"escalations": ranked, "escalated_tickers": [e.ticker for e in ranked]}
+
+
+# --------------------------------------------------------------------------
+# Investigation stage
+# --------------------------------------------------------------------------
+
+
+def unavailable_investigation(ticker: str, reason: str) -> InvestigationResult:
+    """The result for an investigation that failed outright (§17)."""
+    return InvestigationResult(
+        ticker=ticker,
+        hypothesis="inconclusive",
+        confidence="low",
+        evidence_chain=[],
+        reasoning=f"Investigation unavailable: {reason}",
+        n_iterations=0,
+        terminated_by="error",
+        model="",
+    )
+
+
+def investigate(payload: InvestigationState, cfg: RiskPilotConfig, investigator: Any) -> dict:
+    """Run one investigation and return ``{"investigations": [result]}``, nothing else.
+
+    A wrapper around the compiled subgraph (``graph.subgraph``), not the
+    subgraph itself. Added directly, the subgraph would write ``snapshot``,
+    ``returns``, ``panel`` and ``backtest`` back to the parent from every
+    branch. Those keys have no reducer, so two or more parallel branches
+    raise ``InvalidUpdateError``. ``investigations`` has the ``operator.add``
+    reducer, so the N ``Send`` branches merge.
+
+    A failure inside the subgraph, including hitting ``recursion_limit``,
+    becomes a ``terminated_by="error"`` result for this ticker only: the
+    other branches run on (§17).
+    """
+    ticker = payload["ticker"]
+    try:
+        final = investigator.invoke(
+            payload, config={"recursion_limit": cfg.thresholds.investigator.recursion_limit}
+        )
+        result = final.get("result")
+        if result is None:
+            raise RuntimeError("the investigator ended without a result")
+    except Exception as e:  # one failed investigation must not end the run
+        logger.exception("investigation of %s failed", ticker)
+        result = unavailable_investigation(ticker, f"{type(e).__name__}: {e}")
+    return {"investigations": [result]}

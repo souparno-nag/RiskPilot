@@ -22,12 +22,13 @@ import math
 from typing import Literal
 
 from langgraph.graph import END
+from langgraph.types import Send
 
 from riskpilot.adapters.config_loader import RiskPilotConfig
 from riskpilot.adapters.market_data import is_stale
 from riskpilot.core.returns import short_holdings
-from riskpilot.graph.state import RiskPilotState
-from riskpilot.models import MarketPanel
+from riskpilot.graph.state import InvestigationState, RiskPilotState
+from riskpilot.models import Escalation, MarketPanel
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ __all__ = [
     "frozen_holdings",
     "data_quality_router",
     "anomaly_method_router",
+    "investigation_payload",
     "escalation_router",
 ]
 
@@ -156,14 +158,46 @@ def anomaly_method_router(state: RiskPilotState, cfg: RiskPilotConfig) -> Anomal
 # --------------------------------------------------------------------------
 
 
-def escalation_router(state: RiskPilotState) -> str:
-    """The edge after ``select_escalations``. For now it always ends the run.
+def investigation_payload(
+    escalation: Escalation, state: RiskPilotState, cfg: RiskPilotConfig
+) -> InvestigationState:
+    """The ``Send`` payload that seeds one investigation (§9.1, §12.0).
 
-    The investigator subgraph and the commentary writer don't exist yet, so
-    there is nowhere to dispatch to: escalated or not, the deterministic
-    run is complete. It only reads state; ``escalations`` and
-    ``escalated_tickers`` are already written by the node. T5.2 replaces
-    this with the ``Send("investigate", ...)`` fan-out, and with
-    ``"write_commentary"`` when nothing escalated.
+    Carries every context key `diagnostics.call_tool` injects: ``panel``
+    (prices and volume), ``returns`` (full universe), ``backtest``, the
+    ticker's ``peers`` from ``peer_map`` and the ``benchmark``. Leaving any
+    out makes the tools that need it unreachable. The frames are passed by
+    reference, not copied: the subgraph only reads them.
     """
-    return END
+    inv = cfg.thresholds.investigator
+    return {
+        "ticker": escalation.ticker,
+        "trigger": escalation.trigger,
+        "priority": escalation.priority,
+        "snapshot": state["snapshot"],
+        "returns": state["returns"],  # FULL universe
+        "panel": state["panel"],  # prices + volume
+        "backtest": state["backtest"],
+        "peers": list(inv.peer_map.get(escalation.ticker, ())),
+        "benchmark": inv.benchmark_ticker,
+        "evidence": [],
+        "iteration": 0,
+        "called_signatures": [],
+        "hypothesis_trace": [],
+    }
+
+
+def escalation_router(state: RiskPilotState, cfg: RiskPilotConfig) -> list[Send] | str:
+    """The edge after ``select_escalations``: one ``Send("investigate", ...)`` per escalation.
+
+    N is known only at run time, up to ``max_investigations`` (already
+    applied by the node). It only reads state: ``escalations`` and
+    ``escalated_tickers`` are written by ``select_escalations``, so the
+    tickers dispatched are exactly ``escalated_tickers``. With nothing
+    escalated the run ends; the commentary writer (T6.1) will take that
+    branch.
+    """
+    escalated = state.get("escalations") or []
+    if not escalated:
+        return END
+    return [Send("investigate", investigation_payload(e, state, cfg)) for e in escalated]
