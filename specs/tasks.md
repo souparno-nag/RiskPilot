@@ -149,14 +149,17 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ## ⇄ T2.4 and T2.5 are independent — switch when stuck
 
 ### T2.4 Backtesting
-- [~] `core/backtest.py`: **rolling out-of-sample** VaR — day `t` uses only data before `t`
-- [ ] Test period = the full lookback window, with estimation windows drawn from the warm-up rows (`test_backtest_test_period_spans_lookback`)
-- [ ] Kupiec PoF (LR_uc, df=1)
-- [ ] Christoffersen independence (LR_ind, df=1)
-- [ ] Three-state status: `calibrated` / `miscalibrated` / `inconclusive`
-- [ ] `low_power_warning` when `n_breaches < 25`
-- [ ] Edge cases: log-likelihoods via `xlogy`, no `log(0)` crash; 0 breaches → `inconclusive`, all breaches → `miscalibrated`; Christoffersen with no transitions → `independent=True` + note
-- [ ] Tests: `test_backtest_no_lookahead` ⭐, `test_kupiec_well_calibrated`, `test_kupiec_miscalibrated`, `test_kupiec_low_sample_inconclusive`, `test_kupiec_zero_breaches`, `test_kupiec_all_breaches_miscalibrated`, `test_christoffersen_no_transitions`, `test_christoffersen_detects_clustering` ⭐
+- [x] `core/backtest.py`: **rolling out-of-sample** VaR — day `t` uses only data before `t`
+- [x] Test period = the full lookback window, with estimation windows drawn from the warm-up rows (`test_backtest_test_period_spans_lookback`)
+- [x] Kupiec PoF (LR_uc, df=1)
+- [x] Christoffersen independence (LR_ind, df=1)
+- [x] Three-state status: `calibrated` / `miscalibrated` / `inconclusive`
+- [x] `low_power_warning` when `n_breaches < 25`
+- [x] Edge cases: log-likelihoods via `xlogy`, no `log(0)` crash; 0 breaches → `inconclusive`, all breaches → `miscalibrated`; Christoffersen with no transitions → `independent=True` + note
+- [x] Tests: `test_backtest_no_lookahead` ⭐, `test_kupiec_well_calibrated`, `test_kupiec_miscalibrated`, `test_kupiec_low_sample_inconclusive`, `test_kupiec_zero_breaches`, `test_kupiec_all_breaches_miscalibrated`, `test_christoffersen_no_transitions`, `test_christoffersen_detects_clustering` ⭐
+  > In `tests/test_backtest.py`, plus supporting tests (closed-form Kupiec, transition counts, gaps, iid and regime-shift sanity, holdings only). Interface and gap rule in Design §10.3.
+
+> Done-when checked 2026-12-05: `test_backtest_no_lookahead` passes, and it fails when the estimation window is shifted to include day `t` (checked by injecting that bug). On the real cached panel (to 2026-11-27): 504 test days per holding, 27–33 breaches vs 25.2 expected. AAPL is `miscalibrated` on clustering alone (Kupiec p=0.25, independence p=0.009); the rest are `calibrated`.
 
 **Done when:** `test_backtest_no_lookahead` passes — altering data after index `t` leaves the VaR estimate at `t` unchanged.
 

@@ -836,6 +836,20 @@ of π_0 / π_1 is undefined. There are no transitions to test, so set
 by zero.
 Combined conditional coverage: `LR_cc = LR_uc + LR_ind`, df=2.
 
+**Interface (pure, no I/O):** `rolling_var(returns, *, window, confidence,
+lookback_days)` gives the out-of-sample VaR per test day (for the dashboard's
+VaR line), `breaches(returns, var)` the breach flags, `kupiec(n, x, p)` and
+`christoffersen(breach, alpha)` the two tests, and `evaluate_breaches(...)`
+the `BacktestResult` from a breach sequence. `backtest(ticker, returns, ...)`
+chains them for one ticker, and `run_backtests(returns, portfolio_tickers,
+...)` covers holdings only. The backtest runs at 95% (`BacktestResult.confidence`).
+
+**Gaps:** a test day with no return is skipped (not counted in `n`). An
+estimation window uses its valid returns and needs at least `window // 2` of
+them, otherwise that test day is skipped too. `note` collects the edge-case
+explanations (zero breaches, all breaches, too few test days, no
+transitions), joined with "; ".
+
 **Three-state status, not a boolean** — this is the important part:
 ```
 if n_test_days < 250 or x < 5:   status = "inconclusive"
