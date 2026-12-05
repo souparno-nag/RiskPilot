@@ -356,11 +356,16 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] Escalated tickers must state the hypothesis and cite the evidence chain
 
 ### T6.2 Guardrail checks 4–5
-- [~] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)
-- [ ] Check 5: evidence-chain citation verification
-- [ ] Tests: `test_guardrail_catches_external_causal`, `test_guardrail_allows_investigated_causal`, `test_guardrail_catches_contradicting_causal`, `test_guardrail_catches_uncited_evidence`, `test_guardrail_allows_snapshot_relational`, `test_guardrail_portfolio_paragraph_can_pass` ⭐
+- [x] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)
+- [x] Check 5: evidence-chain citation verification
+- [x] Tests: `test_guardrail_catches_external_causal`, `test_guardrail_allows_investigated_causal`, `test_guardrail_catches_contradicting_causal`, `test_guardrail_catches_uncited_evidence`, `test_guardrail_allows_snapshot_relational`, `test_guardrail_portfolio_paragraph_can_pass` ⭐
 
 **Done when:** a portfolio paragraph using relational language passes with **zero** investigations.
+
+> Done: `test_guardrail_portfolio_paragraph_can_pass` passes. A four-sentence relational paragraph (in line with, as, alongside, reflecting, consistent with) passes with `investigations=[]` and with none, and every claim is verified. The same paragraph with one "driven by" fails on that sentence only. 32 tests in `tests/test_guardrail.py` (9 new), 315 in the suite. The investigation fixtures copy evidence values from the live T5.3 runs.
+> Entry point: `verify_commentary(..., investigations=state["investigations"])` (a list, or a dict by ticker). New `Claim.note` says what failed, in words, for T6.4 to send back to the writer. The reading rules are in design §10.5 "Reading rules for checks 4–5"; §8 and §15 were updated too.
+> Outside events (finding (2) of T5.3): a sentence naming something no data source knows fails check 4 in either category, with or without a marker: an event word (pandemic, earnings, rate cut...) or an unknown capitalized name mid-sentence (COVID-19, Fed, S&P). `test_guardrail_catches_external_causal` covers "driven by the COVID-19 crash" with a matching `market_wide` investigation and cited evidence, and the live run's reasoning copied verbatim. Both fail on COVID-19 alone. Also covered: the live runs' "7.7x its baseline", the model's own arithmetic, which is `uncited_evidence`.
+> Limits, for T6.1's prompt and the T7.2 eval: explanatory sentences must name the hypothesis ("market-wide", "idiosyncratic"...) and cite an evidence figure in the same section. A benchmark or peer ticker counts as known only when a tool returned it, so naming SPY with no investigation fails. A capitalized outside name at the very start of a sentence is not caught unless it is an event word.
 
 > ⚠️ That last test is a regression guard. The earlier rule failed every portfolio paragraph on every run with no possible path to passing — the correction loop would exhaust both retries forever.
 

@@ -194,6 +194,8 @@ class Claim:
         "unsupported_causal",
         "uncited_evidence",
     ]
+    note: Optional[str] = None  # why, in words: what the writer has to fix
+    # (checks 4-5 always set it; the self-correction cycle sends it back)
 
 
 @dataclass(frozen=True)

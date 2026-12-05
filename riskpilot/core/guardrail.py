@@ -64,8 +64,47 @@ plain "volatility" means ``vol_20d``. Directions are checked only for
 metrics with a ``change`` entry, and a negated word ("did not rise") is
 skipped; neither can be verified against a sign.
 
-Checks 4–5 (causal claims and evidence citations) are T6.2; their counts
-are zero here.
+**Evidence** (check 5): with ``investigations``, every numeric value in a
+`ToolCall.result_values` of an investigated ticker is a fact too, at
+``<TICKER>.evidence[i].<tool>.<key>``. A number that the snapshot doesn't
+verify may be verified by the asset's own evidence (by any investigation's
+when the asset is the portfolio), unless its metric is one no tool returns
+(VaR, kurtosis, weight, diversification...). Another ticker's evidence →
+``wrong_asset``. A number still unmatched in a sentence that speaks for an
+investigation (an explanatory or hypothesis sentence, or one naming tool
+evidence: benchmark, peers, volume, drawdown, baseline...) about an
+investigated asset is ``uncited_evidence``, not ``unverified_number``. A
+direction word in a clause naming tool evidence is about a tool result, so
+check 3 (the snapshot's ``change``) doesn't judge it.
+
+**Causal claims** (check 4), one claim per sentence that makes one, in
+this order:
+
+1. *Outside event.* A sentence naming something no data source in the
+   system knows about fails (``unsupported_causal``) in either category,
+   with or without a marker: a word from ``EVENT_WORDS`` (pandemic,
+   earnings, tariffs...), or a capitalized word mid-sentence (``COVID-19``,
+   ``Fed``, ``S&P``) that is not a holding, a name some tool returned (the
+   benchmark, peers), a month, a weekday or one of the commentary's own
+   terms (VaR, Kupiec...). Next to a move, naming an event is an implied
+   cause, and the Investigator's ``reasoning`` is not a data source (that
+   is where "COVID-19" came from in the T5.3 runs).
+2. *Category B, explanatory.* An ``EXPLANATORY`` marker, or a hypothesis
+   term ("idiosyncratic", "market-wide", "regime shift", "data error"...).
+   Each holding named before it (else the section's ticker, else the
+   portfolio) needs an investigation whose hypothesis the sentence states
+   and doesn't contradict, and the same section has to cite a figure from
+   that investigation's evidence chain. A hypothesis term after a negation
+   in its clause ("not market-wide", "rather than a regime shift",
+   "whether") is denied, not stated: denying the investigation's own
+   hypothesis contradicts it. An ``inconclusive`` investigation supports
+   no cause; a sentence about it that states none passes.
+3. *Category A, relational.* A ``RELATIONAL`` marker ("as" only as a
+   conjunction, not "as of", "such as", "as high as"...). The sentence
+   splits at the markers (a leading marker's phrase ends at its comma), and
+   every part must name data: a metric, a holding, or a figure (tool
+   evidence words too, for an investigated asset). The figures and
+   directions themselves are checks 1–3's.
 """
 
 from __future__ import annotations
@@ -75,9 +114,26 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from riskpilot.models import AnomalyRecord, BacktestResult, Claim, GuardrailReport, RiskSnapshot
+from riskpilot.models import (
+    AnomalyRecord,
+    BacktestResult,
+    Claim,
+    GuardrailReport,
+    InvestigationResult,
+    RiskSnapshot,
+)
 
-__all__ = ["ABS_FLOOR", "REL_TOL", "Fact", "ground_truth", "verify_commentary"]
+__all__ = [
+    "ABS_FLOOR",
+    "EVENT_WORDS",
+    "EXPLANATORY",
+    "RELATIONAL",
+    "REL_TOL",
+    "Fact",
+    "evidence_facts",
+    "ground_truth",
+    "verify_commentary",
+]
 
 REL_TOL = 0.01  # thresholds.yaml guardrail_rel_tol; the node passes the config value
 ABS_FLOOR = 0.0005  # 0.05 percentage points (§10.5)
@@ -159,6 +215,41 @@ def ground_truth(
         add(r.ticker, f"anomaly.{kind}", r.value, f"{where}.value")
         add(r.ticker, "anomaly.score", r.score, f"{where}.score")
     return facts
+
+
+def evidence_facts(investigations: Mapping[str, InvestigationResult]) -> dict[str, list[Fact]]:
+    """Every numeric value the tools returned, per investigated ticker
+    (check 5). Lists give one fact per item; ints (counts, durations) match
+    exactly. Bools, strings and error results carry no figure."""
+    out: dict[str, list[Fact]] = {}
+    for t, inv in investigations.items():
+        facts = out.setdefault(t, [])
+        for i, call in enumerate(inv.evidence_chain):
+            if call.error:
+                continue
+            for key, v in (call.result_values or {}).items():
+                base = f"{t}.evidence[{i}].{call.tool}.{key}"
+                items = list(enumerate(v)) if isinstance(v, (list, tuple)) else [(None, v)]
+                for j, x in items:
+                    if isinstance(x, bool) or not isinstance(x, (int, float)):
+                        continue
+                    if math.isfinite(float(x)):
+                        path = base if j is None else f"{base}[{j}]"
+                        facts.append(Fact(t, f"evidence.{key}", float(x), path, isinstance(x, int)))
+    return out
+
+
+def _evidence_names(investigations: Mapping[str, InvestigationResult]) -> set[str]:
+    """Ticker-like strings the tools returned (the benchmark, the peers): the
+    writer may name them."""
+    names: set[str] = set()
+    for inv in investigations.values():
+        for call in inv.evidence_chain:
+            for v in [*call.args.values(), *(call.result_values or {}).values()]:
+                for x in v if isinstance(v, (list, tuple)) else [v]:
+                    if isinstance(x, str) and re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", x):
+                        names.add(x)
+    return names
 
 
 # --------------------------------------------------------------------------
@@ -293,7 +384,8 @@ _IGNORE = re.compile(
     rf"|\b{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?\b"  # March 18, 2020
     rf"|\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}(?:,?\s+\d{{4}})?\b"  # 18 March 2020
     r"|\b\d+(?:\.\d+)?(?:\s*-\s*|\s+)?(?:trading[- ])?(?:day|d|session|week|month|year)s?\b"  # windows
-    r"(?!\s+tested)",
+    r"(?!\s+tested)"
+    r"|\b[A-Za-z]+-\d+\b",  # names, not figures: COVID-19
     re.I,
 )
 
@@ -324,6 +416,111 @@ _CLAUSE_BREAK = re.compile(
     re.I,
 )
 _ABBREVIATIONS = ("vs.", "e.g.", "i.e.", "approx.", "etc.", "cf.")
+
+# Check 4 markers (§10.5). EXPLANATORY claims a cause; RELATIONAL only
+# places two things side by side.
+EXPLANATORY = (
+    "due to", "driven by", "because of", "as a result of", "caused by", "on the back of",
+    "in response to", "because", "owing to", "thanks to", "triggered by", "sparked by",
+    "fueled by", "fuelled by", "spurred by", "prompted by", "attributable to", "attributed to",
+    "explained by", "stemming from", "resulting from", "result of",
+)  # fmt: skip
+RELATIONAL = (
+    "as", "reflecting", "consistent with", "alongside", "in line with", "accompanied by",
+    "amid", "amidst", "coinciding with",
+)  # fmt: skip
+
+
+def _phrases(words: Sequence[str]) -> re.Pattern:
+    alts = sorted((w.replace(" ", r"\s+") for w in words), key=len, reverse=True)
+    return re.compile(rf"\b(?:{'|'.join(alts)})\b", re.I)
+
+
+_EXPLANATORY = _phrases(EXPLANATORY)
+_RELATIONAL = _phrases(RELATIONAL)
+# "as" that is not the conjunction: "as of", "such as", "as high as", ...
+_NOT_RELATIONAL = re.compile(
+    r"\bas\s+(?:of|at|well\s+as|a\s+result|expected|a\s+(?:whole|share|percentage|fraction|ratio))\b"
+    r"|\bsuch\s+as\b|\bas\s+\w+(?:\s+\w+)?\s+as\b"
+    r"|\bas\s+(?:high|low|large|small|much|many|great|big|wide|elevated|volatile|well|far|long)\b"
+    r"|\b(?:same|known|defined|measured|expressed|computed|calculated|reported|shown|stated"
+    r"|written|annuali[sz]ed|labell?ed|seen|viewed|classified|flagged|treated|counted|marked"
+    r"|listed|rated|described|characteri[sz]ed|considered|identified|regarded)\s+as\b",
+    re.I,
+)
+
+# The Investigator's hypotheses as commentary words them.
+_HYPOTHESES = (
+    ("idiosyncratic", r"\bidiosyncratic\b|\b(?:stock|company|firm|name|issuer|asset|ticker)[- ]specific\b"
+                      r"|\bspecific\s+to\b"),
+    ("market_wide", r"\bmarket[- ]wide\b|\bbroad[- ](?:market|based)\b|\b(?:sector|industry)[- ]wide\b"
+                    r"|\bmarket[- ]driven\b"),
+    ("regime_change", r"\bregimes?\b|\bstructural\b"),
+    ("data_artifact", r"\bdata[- ](?:artifact|artefact|error|issue|problem|glitch|quality)s?\b"
+                      r"|\bbad\s+(?:print|tick)s?\b|\bstale\s+(?:price|data)s?\b|\bspurious\b"),
+)  # fmt: skip
+_HYPOTHESIS = [(name, re.compile(p, re.I)) for name, p in _HYPOTHESES]
+# A hypothesis after one of these in its clause is denied, not stated.
+_DENIAL = re.compile(
+    r"\b(?:not|no|never|neither|nor|unlike|whether|rule[sd]?\s+out|ruling\s+out|instead\s+of)\b|n't\b",
+    re.I,
+)
+_DENIED_BEFORE = re.compile(
+    r"\b(?:than|instead\s+of|unlike|not|nor)\s+(?:(?:an?|the|any|purely|simply|merely|just)\s+)*$",
+    re.I,
+)
+
+# Words that name an outside event: nothing in the system's data knows them.
+EVENT_WORDS = (
+    "covid", "covid-19", "coronavirus", "pandemic", "epidemic", "virus", "lockdown", "lockdowns",
+    "outbreak", "vaccine", "vaccines", "federal reserve", "central bank", "central banks", "fomc",
+    "rate hike", "rate hikes", "rate cut", "rate cuts", "rate decision", "interest rate",
+    "interest rates", "monetary policy", "fiscal policy", "inflation", "cpi", "gdp", "payrolls",
+    "jobs report", "unemployment", "recession", "stimulus", "bailout", "earnings", "guidance",
+    "revenue", "revenues", "profit warning", "eps", "quarterly results", "tariff", "tariffs",
+    "trade war", "sanctions", "war", "wars", "invasion", "geopolitical", "geopolitics",
+    "election", "elections", "merger", "acquisition", "takeover", "buyback", "buybacks",
+    "dividend", "dividends", "lawsuit", "litigation", "antitrust", "regulator", "regulators",
+    "regulatory", "regulation", "downgrade", "downgraded", "downgrades", "upgrade", "upgraded",
+    "upgrades", "analyst", "analysts", "news", "headline", "headlines", "announcement",
+    "announced", "rumor", "rumors", "rumour", "rumours", "speculation", "panic", "fear", "fears",
+    "sentiment", "oil price", "oil prices", "opec", "crisis", "crises", "supply chain",
+)  # fmt: skip
+_EVENT = _phrases(EVENT_WORDS)
+_EVENT_CASED = re.compile(r"\bFed\b")  # lower-case "fed" is a verb
+# Capitalized words the commentary may use mid-sentence.
+_OWN_TERMS = frozenset(
+    "var value-at-risk cvar es vcv lr uc kupiec christoffersen isolation forest iforest z-score "
+    "p&l ytd mtd q1 q2 q3 q4 h1 h2 i n a value risk at expected shortfall conditional "
+    "investigator investigation reviewer guardrail backtest "
+    "january february march april may june july august september october november december "
+    "jan feb mar apr jun jul aug sep sept oct nov dec "
+    "monday tuesday wednesday thursday friday saturday sunday".split()
+)
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9&]*(?:[.'’\-][A-Za-z0-9&]+)*")
+_PHRASE_START = ':;(—–"“‘'
+
+# Words that point at the Investigator's tool results (check 5).
+_EVIDENCE_WORDS = re.compile(
+    r"\b(?:benchmark|peers?|peer\s+group|volume|drawdowns?|analog(?:ue)?s?|baselines?|investigation"
+    r"|investigator|tools?|clustered|clustering|consecutive|persistence)\b",
+    re.I,
+)
+# Metrics no tool returns: a number read as one is checked on the snapshot only.
+_EVIDENCE_FAMILIES = frozenset(
+    {"vol", "vol_20d", "vol_60d", "correlation", "return", "breaches", "expected", "test_days",
+     "p_value", "christoffersen"}
+)  # fmt: skip
+_EVIDENCE_COUNTS = frozenset({"n_breaches", "n_days"})
+# What counts as naming data in a relational part: any metric but the move
+# words and the confidence label.
+_DATA_FAMILIES = tuple(f for f in _FAMILIES if f.name not in ("return", "confidence"))
+# Plus the return word, and the backtest's and anomaly scan's own findings.
+_DATA_WORDS = re.compile(
+    r"\b(?:log\s+)?returns?\b|\b(?:mis)?calibrat\w*|\bbacktest\w*|\bindependen\w*"
+    r"|\banomal\w*|\boutliers?\b",
+    re.I,
+)
 
 
 # --------------------------------------------------------------------------
@@ -547,44 +744,120 @@ def _judge_number(num, fam, asset, count_metric, facts, rel_tol, abs_floor, inhe
 # --------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class _Ctx:
+    facts: list[Fact]
+    changes: dict
+    tickers: list[str]  # holdings, longest first
+    investigations: dict[str, InvestigationResult]
+    evidence: dict[str, list[Fact]]
+    names: frozenset[str]  # capitalized words that name data: holdings, tool tickers
+    rel_tol: float
+    abs_floor: float
+
+
+def _by_ticker(investigations) -> dict[str, InvestigationResult]:
+    if not investigations:
+        return {}
+    if isinstance(investigations, Mapping):
+        return dict(investigations)
+    return {inv.ticker: inv for inv in investigations}
+
+
 def verify_commentary(
     text: str | Mapping[str, str],
     snapshot: RiskSnapshot,
     backtest: Mapping[str, BacktestResult] | None = None,
     anomalies: Sequence[AnomalyRecord] = (),
     *,
+    investigations: Mapping[str, InvestigationResult] | Sequence[InvestigationResult] | None = None,
     rel_tol: float = REL_TOL,
     abs_floor: float = ABS_FLOOR,
 ) -> GuardrailReport:
-    """Checks 1–3 of §10.5 on the final commentary.
+    """Checks 1–5 of §10.5 on the final commentary.
 
     ``text`` is either one string (read as the portfolio summary) or the
     sections: ``{"portfolio_summary": ..., "<TICKER>": ...}``, the keys of
     `CommentaryDraft` / `ReviewVerdict.revised_sections`. A ticker section's
     sentences default to that ticker (§10.5 check 2's carry-over).
+    ``investigations`` is ``state["investigations"]`` (a list) or a dict by
+    ticker; with none, every explanatory claim fails and relational ones
+    stand on the snapshot alone.
     """
     sections = {PORTFOLIO_SECTION: text} if isinstance(text, str) else dict(text)
     facts = ground_truth(snapshot, backtest, anomalies)
-    tickers = sorted(snapshot.per_asset, key=len, reverse=True)
-    changes = {(f.asset, f.metric[len("change.") :]): f for f in facts if f.metric.startswith("change.")}
+    invs = _by_ticker(investigations)
+    ctx = _Ctx(
+        facts=facts,
+        changes={(f.asset, f.metric[len("change.") :]): f for f in facts if f.metric.startswith("change.")},
+        tickers=sorted(snapshot.per_asset, key=len, reverse=True),
+        investigations=invs,
+        evidence=evidence_facts(invs),
+        names=frozenset(snapshot.per_asset) | _evidence_names(invs),
+        rel_tol=rel_tol,
+        abs_floor=abs_floor,
+    )
 
     claims: list[Claim] = []
     for key, body in sections.items():
         section_asset = key if key in snapshot.per_asset else None
-        for sentence in _sentences(body or ""):
-            claims += _sentence_claims(
-                sentence, section_asset, tickers, facts, changes, rel_tol, abs_floor
-            )
+        sentences = _sentences(body or "")
+        numeric = [_sentence_claims(s, section_asset, ctx) for s in sentences]
+        cited = {  # tickers whose evidence this section cites
+            c.matched_field.split(".evidence[")[0]
+            for cs in numeric
+            for c in cs
+            if c.status == "verified" and c.matched_field and ".evidence[" in c.matched_field
+        }
+        for s, cs in zip(sentences, numeric):
+            claims += cs + _causal_claims(s, section_asset, ctx, cited)
     return _report(claims)
 
 
-def _sentence_claims(s, section_asset, tickers, facts, changes, rel_tol, abs_floor) -> list[Claim]:
+def _speaks_for_investigation(s: str, ctx: _Ctx) -> bool:
+    """Whether a sentence presents figures as the Investigator's findings."""
+    if _EXPLANATORY.search(s) or _EVIDENCE_WORDS.search(s):
+        return True
+    if any(p.search(s) for _, p in _HYPOTHESIS):
+        return True
+    tool_names = ctx.names - set(ctx.tickers)
+    return any(t in tool_names for t in _TOKEN.findall(s))
+
+
+def _judge_evidence(num, fam, count_metric, asset, unattributable, ctx: _Ctx):
+    """Check 5 for a number the snapshot left unverified (or gave to another
+    asset): (asset, status, matched_field) from the tool results, or None."""
+    if count_metric is not None:
+        if count_metric not in _EVIDENCE_COUNTS:
+            return None
+    elif fam is not None and fam.name not in _EVIDENCE_FAMILIES:
+        return None
+
+    def ok(f):
+        return count_metric is None or f.metric == f"evidence.{count_metric}"
+
+    if asset is None or unattributable:
+        pool = [f for fs in ctx.evidence.values() for f in fs if ok(f)]
+        hit = _best(num, pool, ctx.rel_tol, ctx.abs_floor)
+        return (hit.asset, "verified", hit.path) if hit else None
+    hit = _best(num, [f for f in ctx.evidence.get(asset, ()) if ok(f)], ctx.rel_tol, ctx.abs_floor)
+    if hit:
+        return asset, "verified", hit.path
+    others = [f for t, fs in ctx.evidence.items() if t != asset for f in fs if ok(f)]
+    hit = _best(num, others, ctx.rel_tol, ctx.abs_floor)
+    return (asset, "wrong_asset", hit.path) if hit else None
+
+
+def _sentence_claims(s, section_asset, ctx: _Ctx) -> list[Claim]:
+    """Checks 1, 2, 3 and 5: the numbers and direction words of a sentence."""
+    facts, rel_tol, abs_floor = ctx.facts, ctx.rel_tol, ctx.abs_floor
     mentions, taken = _metric_mentions(s)
-    assets = _asset_mentions(s, tickers)
+    assets = _asset_mentions(s, ctx.tickers)
     ignored = [(m.start(), m.end()) for m in _IGNORE.finditer(s)]
     asset_spans = [(a.start, a.end) for a in assets]
+    for_investigation = bool(ctx.investigations) and _speaks_for_investigation(s, ctx)
 
-    # Check 1 + 2: numbers.
+    # Checks 1, 2 and 5: numbers.
     numbers = []  # [clause, family name, asset, claim fields]
     for m in _NUMBER.finditer(s):
         if _masked(m.start("num"), m.end("num"), taken + ignored + asset_spans):
@@ -615,10 +888,21 @@ def _sentence_claims(s, section_asset, tickers, facts, changes, rel_tol, abs_flo
         a, metric, status, field = _judge_number(
             num, fam, asset, count_metric, facts, rel_tol, abs_floor, inherited
         )
+        note = None
+        if status != "verified" and ctx.evidence:
+            unattributable = a is None and asset is not None
+            ev = _judge_evidence(num, fam, count_metric, a, unattributable, ctx)
+            if ev is not None and (ev[1] == "verified" or status == "unverified_number"):
+                a, status, field = ev
+            elif status == "unverified_number" and for_investigation:
+                if a is None or a in ctx.investigations:
+                    status = "uncited_evidence"
+                    whose = f"{a}'s" if a else "any investigation's"
+                    note = f"figure attributed to the investigation is in none of {whose} tool results"
         numbers.append(
             [clause, fam.name if fam else None, a, dict(
                 sentence=s, asset=a, metric=metric, parsed_value=num.candidates[0],
-                stated_direction=None, matched_field=field, status=status,
+                stated_direction=None, matched_field=field, status=status, note=note,
             )]
         )
 
@@ -628,6 +912,8 @@ def _sentence_claims(s, section_asset, tickers, facts, changes, rel_tol, abs_flo
         if _NEGATION.search(" ".join(s[: m.start()].split()[-3:])):
             continue  # "did not rise": no sign to compare against
         clause = _clause_bounds(s, m.start())
+        if _EVIDENCE_WORDS.search(s[clause[0] : clause[1]]):
+            continue  # "peer correlation rose": a tool result, not the snapshot's change
         found = _nearest_before(mentions, m.start(), clause[0]) or _nearest_after(
             mentions, m.end(), clause[1]
         )
@@ -638,7 +924,7 @@ def _sentence_claims(s, section_asset, tickers, facts, changes, rel_tol, abs_flo
         if asset is not None and fam.asset_change is None and fam.portfolio_change is not None:
             asset = None
         key = fam.asset_change if asset is not None else fam.portfolio_change
-        truth = changes.get((asset, key)) if key else None
+        truth = ctx.changes.get((asset, key)) if key else None
         if truth is None:
             continue  # no change entry: the direction can't be checked
         stated = "up" if m.group(1).lower() in DIRECTION_UP else "down"
@@ -666,6 +952,184 @@ def _sentence_claims(s, section_asset, tickers, facts, changes, rel_tol, abs_flo
                 )
             )
     return [Claim(**n[3]) for n in numbers] + standalone
+
+
+# --------------------------------------------------------------------------
+# Check 4: causal claims
+# --------------------------------------------------------------------------
+
+
+def _outside_terms(s: str, names: frozenset[str]) -> list[str]:
+    """What the sentence names that no data source in the system knows."""
+    found = [m.group(0) for m in _EVENT.finditer(s)] + _EVENT_CASED.findall(s)
+    for m in _TOKEN.finditer(s):
+        tok = re.sub(r"['’]s$", "", m.group(0))
+        if not any(ch.isupper() for ch in tok):
+            continue
+        before = s[: m.start()].rstrip()
+        if not before or before[-1] in _PHRASE_START:
+            continue  # first word of the sentence or a phrase
+        if tok in names or tok.lower() in _OWN_TERMS:
+            continue
+        found.append(tok)
+    out, seen = [], set()
+    for t in found:
+        if t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return out
+
+
+def _hypotheses(s: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
+    """(term positions, hypotheses stated, hypotheses denied)."""
+    positions, stated, denied = [], set(), set()
+    for name, pat in _HYPOTHESIS:
+        for m in pat.finditer(s):
+            positions.append((m.start(), name))
+            lo, _ = _clause_bounds(s, m.start())
+            if _DENIAL.search(s[lo : m.start()]) or _DENIED_BEFORE.search(s[: m.start()]):
+                denied.add(name)
+            else:
+                stated.add(name)
+    return sorted(positions), stated, denied
+
+
+def _subjects(s: str, pos: int, section_asset, ctx: _Ctx) -> list[str | None]:
+    """The assets a causal sentence is about: holdings (or "portfolio") named
+    before ``pos``, else the section's ticker, else any named, else the
+    portfolio."""
+    spans = _asset_mentions(s, ctx.tickers)
+    for pick in ([x.value for x in spans if x.end <= pos], None, [x.value for x in spans]):
+        if pick is None:
+            if section_asset is not None:
+                return [section_asset]
+            continue
+        if pick:
+            return list(dict.fromkeys(pick))
+    return [None]
+
+
+def _causal(s, asset, status, note, field=None) -> Claim:
+    return Claim(
+        sentence=s,
+        asset=asset,
+        metric=None,
+        parsed_value=None,
+        stated_direction=None,
+        matched_field=field,
+        status=status,
+        note=note,
+    )
+
+
+def _causal_claims(s: str, section_asset, ctx: _Ctx, cited: set[str]) -> list[Claim]:
+    """Check 4 for one sentence: at most one claim per asset it is about."""
+    outside = _outside_terms(s, ctx.names)
+    if outside:
+        asset = _subjects(s, len(s), section_asset, ctx)[0]
+        return [
+            _causal(
+                s, asset, "unsupported_causal",
+                f"outside event: names {', '.join(outside)}, which no data source in the system "
+                "supports; describe the move with the data instead",
+            )
+        ]  # fmt: skip
+
+    marker = _EXPLANATORY.search(s)
+    positions, stated, denied = _hypotheses(s)
+    if marker or positions:
+        pos = marker.start() if marker else positions[0][0]
+        return [
+            _explanatory(s, a, marker, stated, denied, ctx, cited)
+            for a in _subjects(s, pos, section_asset, ctx)
+        ]
+
+    parts = _relational_parts(s)
+    if parts is None:
+        return []
+    subjects = _subjects(s, len(s), section_asset, ctx)
+    evidence_ok = any(a in ctx.investigations for a in subjects)
+    bare = [p for p in parts if not _names_data(p, ctx, evidence_ok)]
+    if bare:
+        return [
+            _causal(
+                s, subjects[0], "unsupported_causal",
+                f"relational claim: \"{bare[0]}\" names no figure or metric in the data",
+            )
+        ]  # fmt: skip
+    return [_causal(s, subjects[0], "verified", "relational claim: every side names data")]
+
+
+def _explanatory(s, asset, marker, stated, denied, ctx: _Ctx, cited) -> Claim:
+    """Category B: an explanation needs the asset's investigation to back it."""
+    who = asset or "the portfolio"
+    inv = ctx.investigations.get(asset) if asset is not None else None
+    if inv is None:
+        return _causal(
+            s, asset, "unsupported_causal",
+            f"explanatory claim about {who}, which has no investigation; use relational language",
+        )  # fmt: skip
+    found = inv.hypothesis
+    if found == "inconclusive":
+        if marker is None and not stated:
+            return _causal(s, asset, "verified", f"{who}'s investigation was inconclusive; no cause stated")
+        return _causal(
+            s, asset, "unsupported_causal",
+            f"{who}'s investigation was inconclusive, so it supports no cause",
+        )  # fmt: skip
+    if found in denied or stated - {found}:
+        said = ", ".join(sorted(stated - {found})) or f"not {found}"
+        return _causal(
+            s, asset, "unsupported_causal",
+            f"says {said}; {who}'s investigation found {found}",
+        )  # fmt: skip
+    if found not in stated:
+        return _causal(
+            s, asset, "unsupported_causal",
+            f"explains without stating the hypothesis; {who}'s investigation found {found}",
+        )  # fmt: skip
+    if asset not in cited:
+        return _causal(
+            s, asset, "unsupported_causal",
+            f"cites no figure from {who}'s evidence chain",
+        )  # fmt: skip
+    return _causal(
+        s, asset, "verified",
+        f"{found}, as {who}'s investigation found, citing its evidence",
+        f"{asset}.investigation.hypothesis",
+    )  # fmt: skip
+
+
+def _relational_parts(s: str) -> list[str] | None:
+    """The sides a relational sentence relates, or None without a marker."""
+    skip = [(m.start(), m.end()) for m in _NOT_RELATIONAL.finditer(s)]
+    marks = [m for m in _RELATIONAL.finditer(s) if not _masked(m.start(), m.end(), skip)]
+    if not marks:
+        return None
+    cuts = [0] + [x for m in marks for x in (m.start(), m.end())] + [len(s)]
+    parts = [s[cuts[k] : cuts[k + 1]] for k in range(0, len(cuts), 2)]
+    if not parts[0].strip(" ,"):
+        # "As correlations rose, the benefit fell": the leading phrase ends at its comma.
+        head, sep, tail = parts[1].partition(",")
+        parts = ([head, tail] if sep else [head]) + parts[2:]
+    out = [p.strip(" ,.;:!?") for p in parts]
+    return [p for p in out if p]
+
+
+def _names_data(part: str, ctx: _Ctx, evidence_ok: bool) -> bool:
+    if any(f.pattern.search(part) for f in _DATA_FAMILIES) or _DATA_WORDS.search(part):
+        return True
+    if any(x.value is not None for x in _asset_mentions(part, ctx.tickers)):
+        return True
+    if evidence_ok and _EVIDENCE_WORDS.search(part):
+        return True
+    ignored = [(m.start(), m.end()) for m in _IGNORE.finditer(part)]
+    for m in _NUMBER.finditer(part):
+        if not _masked(m.start("num"), m.end("num"), ignored):
+            n = _parse_number(m)
+            if not (n.integer and 1900 <= n.raw <= 2100):
+                return True
+    return False
 
 
 def _report(claims: list[Claim]) -> GuardrailReport:

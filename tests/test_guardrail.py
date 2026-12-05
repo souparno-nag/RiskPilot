@@ -7,8 +7,16 @@ import datetime as dt
 import pandas as pd
 import pytest
 
-from riskpilot.core.guardrail import ground_truth, verify_commentary
-from riskpilot.models import AnomalyRecord, AssetRisk, BacktestResult, PortfolioRisk, RiskSnapshot
+from riskpilot.core.guardrail import evidence_facts, ground_truth, verify_commentary
+from riskpilot.models import (
+    AnomalyRecord,
+    AssetRisk,
+    BacktestResult,
+    InvestigationResult,
+    PortfolioRisk,
+    RiskSnapshot,
+    ToolCall,
+)
 
 TICKERS = ["AAPL", "MSFT", "NVDA"]
 
@@ -327,7 +335,8 @@ def test_portfolio_relational_directions(check):
     # div. benefit change -0.0007, mean correlation change +0.06
     ok = check("Diversification benefit fell as pairwise correlations rose.")
     assert ok.passed, ok.claims
-    assert [(c.metric, c.stated_direction) for c in ok.claims] == [
+    directions = [c for c in ok.claims if c.stated_direction]  # check 4 adds a relational claim
+    assert [(c.metric, c.stated_direction) for c in directions] == [
         ("diversification_benefit", "down"),
         ("mean_pairwise_corr", "up"),
     ]
@@ -374,7 +383,7 @@ def test_realistic_commentary_passes_and_one_slip_fails(check):
     report = check(slipped)
     assert not report.passed
     assert report.n_wrong_direction == 1
-    assert report.n_unsupported_causal == report.n_uncited_evidence == 0  # checks 4-5 are T6.2
+    assert report.n_unsupported_causal == report.n_uncited_evidence == 0
 
 
 def test_ground_truth_skips_non_finite(snapshot):
@@ -386,3 +395,307 @@ def test_ground_truth_skips_non_finite(snapshot):
         portfolio=snapshot.portfolio,
     )
     assert "NVDA.var_99" not in {f.path for f in ground_truth(snap)}
+
+
+# --------------------------------------------------------------------------
+# T6.2: checks 4-5 (causal claims, evidence citations)
+# --------------------------------------------------------------------------
+# Evidence values are from the user's live T5.3 runs (eval/investigator_log.jsonl):
+# NVDA 2020-03-20 concluded market_wide, NVDA 2018-11-16 held idiosyncratic.
+# Both 2020 reasonings named COVID-19, which no tool returned.
+
+
+def tool(name, args, values):
+    return ToolCall(
+        tool=name, args=args, result_summary="", result_values=values,
+        changed_hypothesis=None, error=None,
+    )  # fmt: skip
+
+
+def investigation(ticker, hypothesis, chain, reasoning=""):
+    return InvestigationResult(
+        ticker=ticker, hypothesis=hypothesis, confidence="high", evidence_chain=chain,
+        reasoning=reasoning, n_iterations=len(chain), terminated_by="concluded", model="fake",
+    )  # fmt: skip
+
+
+NVDA_2020_REASONING = (  # verbatim from the live run
+    "NVDA vol was elevated at all windows (10d/20d/60d), but the benchmark's extreme vol surge "
+    "and the peer correlation increase indicate the driver was broad market turbulence "
+    "(COVID-19 crash), not a structural regime change specific to NVDA."
+)
+
+
+@pytest.fixture
+def nvda_market_wide():
+    return investigation(
+        "NVDA",
+        "market_wide",
+        [
+            tool("compare_to_benchmark", {"ticker": "NVDA", "date": "2020-03-16"}, {
+                "benchmark": "SPY", "benchmark_baseline_vol": 0.10211222295630946,
+                "benchmark_elevated": True, "benchmark_return": -0.11588657829824962,
+                "benchmark_vol": 0.7829767160783537, "date": "2020-03-16",
+                "ratio": 1.5240739955765876, "ticker_return": -0.20397981610993157,
+                "ticker_vol": 1.193314452116972,
+            }),
+            tool("check_peer_correlation", {"ticker": "NVDA", "window": 20}, {
+                "breakdown": False, "corr_baseline": 0.6148693928508714,
+                "corr_current": 0.9008419831378172, "delta": 0.28597259028694577,
+                "peers_used": ["AMD", "INTC", "AVGO"], "peers_missing": [], "window": 20,
+                "corr_current_by_peer": [0.9164957525481129, 0.9107507331529922, 0.8752794637123462],
+            }),
+            tool("recompute_vol", {"ticker": "NVDA", "date": "2020-03-16"}, {
+                "vol_10d": 1.5019221288131392, "vol_20d": 1.193314452116972,
+                "vol_60d": 0.7512193518963541, "ratio_20d": 3.5368282640362936,
+                "survives_all": True,
+            }),
+        ],
+        NVDA_2020_REASONING,
+    )  # fmt: skip
+
+
+@pytest.fixture
+def nvda_idiosyncratic():
+    return investigation(
+        "NVDA",
+        "idiosyncratic",
+        [
+            tool("compare_to_benchmark", {"ticker": "NVDA", "date": "2018-11-16"}, {
+                "benchmark": "SPY", "benchmark_return": 0.002597284847493474,
+                "benchmark_vol": 0.2081438713267745, "ratio": 4.986516347518325,
+                "ticker_return": -0.20771186074886525, "ticker_vol": 1.0379128170067118,
+            }),
+            tool("check_volume_profile", {"ticker": "NVDA", "date": "2018-11-16"}, {
+                "avg_20d": 607800600.0, "confirmed": True, "ratio": 3.230533171569755,
+                "volume": 1963520000.0,
+            }),
+        ],
+    )  # fmt: skip
+
+
+@pytest.fixture
+def check_with(snapshot, bt):
+    def run(text, *investigations):
+        return verify_commentary(text, snapshot, bt, investigations=list(investigations))
+
+    return run
+
+
+def causal(report):
+    """The check-4 claims: no figure, no direction, a note."""
+    return [c for c in report.claims if c.parsed_value is None and c.stated_direction is None]
+
+
+def test_guardrail_catches_external_causal(check_with, nvda_market_wide):
+    # The design's example: an outside cause with no investigation anywhere.
+    fed = check_with("Portfolio volatility rose due to the Fed decision.")
+    (c,) = causal(fed)
+    assert c.status == "unsupported_causal" and "Fed" in c.note
+    assert fed.n_unsupported_causal == 1 and not fed.passed
+
+    # COVID-19, as the Investigator named it in the live runs. NVDA's investigation
+    # did find market_wide and the sentence cites its evidence, so only the outside
+    # event fails: no tool returned it, and the reasoning is not a data source.
+    covid = check_with(
+        {"NVDA": "NVDA's 20.4% drop on 2020-03-16 was market-wide, driven by the COVID-19 crash, "
+                 "as SPY fell 11.6% the same day."},
+        nvda_market_wide,
+    )  # fmt: skip
+    (c,) = causal(covid)
+    assert (c.status, c.asset) == ("unsupported_causal", "NVDA")
+    assert "COVID-19" in c.note
+    assert covid.n_unsupported_causal == 1 and not covid.passed
+    assert all(c.status == "verified" for c in covid.claims if c.parsed_value is not None)
+    assert 19 not in [round(c.parsed_value or 0) for c in covid.claims]  # a name, not a figure
+
+    # The same sentence without the event passes.
+    clean = check_with(
+        {"NVDA": "NVDA's 20.4% drop on 2020-03-16 was market-wide, as SPY fell 11.6% the same day."},
+        nvda_market_wide,
+    )
+    assert clean.passed, clean.claims
+
+    # Copying the Investigator's reasoning into the commentary fails too.
+    copied = check_with({"NVDA": NVDA_2020_REASONING}, nvda_market_wide)
+    assert copied.n_unsupported_causal == 1
+    assert "COVID-19" in causal(copied)[0].note
+
+    # An outside event fails in either category, and with no marker at all.
+    for sentence in (
+        "NVDA's 20-day volatility eased alongside the covid sell-off.",  # relational
+        "NVDA's 20-day volatility eased because of pandemic lockdowns.",  # explanatory
+        "NVDA's 20-day volatility eased after its earnings.",  # no marker
+        "Portfolio VaR rose in the COVID-19 crash.",
+    ):
+        report = check_with(sentence, nvda_market_wide)
+        assert report.n_unsupported_causal == 1, sentence
+
+
+def test_guardrail_allows_investigated_causal(check_with, nvda_market_wide):
+    text = {
+        "NVDA": (
+            "NVDA's 20.4% drop on 2020-03-16 was market-wide, as SPY fell 11.6% the same day "
+            "and NVDA's correlation with its peers rose to 0.90 from 0.61. "
+            "SPY's 20-day volatility was 78.3% against a 10.2% baseline."
+        )
+    }
+    report = check_with(text, nvda_market_wide)
+    assert report.passed, [c for c in report.claims if c.status != "verified"]
+    (c,) = causal(report)
+    assert (c.status, c.asset, c.matched_field) == ("verified", "NVDA", "NVDA.investigation.hypothesis")
+    # Every figure traces to a tool result (check 5).
+    fields = {c.matched_field for c in report.claims if c.parsed_value is not None}
+    assert fields == {
+        "NVDA.evidence[0].compare_to_benchmark.ticker_return",
+        "NVDA.evidence[0].compare_to_benchmark.benchmark_return",
+        "NVDA.evidence[1].check_peer_correlation.corr_current",
+        "NVDA.evidence[1].check_peer_correlation.corr_baseline",
+        "NVDA.evidence[0].compare_to_benchmark.benchmark_vol",
+        "NVDA.evidence[0].compare_to_benchmark.benchmark_baseline_vol",
+    }
+    # Denying the other hypotheses is fine; the reasoning's "rather than" form too.
+    assert check_with(
+        {"NVDA": "The move looks market-wide rather than idiosyncratic: SPY fell 11.6% the same day."},
+        nvda_market_wide,
+    ).passed
+
+
+def test_explanatory_needs_hypothesis_and_evidence(check_with, nvda_market_wide):
+    # Without an investigation: explanatory language fails, for a holding or the portfolio.
+    for text in (
+        {"MSFT": "MSFT's 20-day volatility rose to 24%, driven by market-wide selling."},
+        "Portfolio VaR rose to 1.87%, driven by NVDA.",
+    ):
+        report = check_with(text, nvda_market_wide)
+        assert report.n_unsupported_causal == 1, text
+        assert "no investigation" in causal(report)[0].note
+    # With one, but stating no hypothesis.
+    report = check_with({"NVDA": "The drop was driven by a 11.6% fall in SPY."}, nvda_market_wide)
+    assert "without stating the hypothesis" in causal(report)[0].note
+    # With one and the right hypothesis, but no figure from the evidence chain.
+    report = check_with({"NVDA": "The move was market-wide."}, nvda_market_wide)
+    assert "cites no figure" in causal(report)[0].note
+    # Citing it in another sentence of the same section is enough.
+    assert check_with(
+        {"NVDA": "The move was market-wide. SPY fell 11.6% the same day."}, nvda_market_wide
+    ).passed
+    # An inconclusive investigation supports no cause, but saying so passes.
+    inconclusive = investigation("NVDA", "inconclusive", nvda_market_wide.evidence_chain)
+    assert not check_with({"NVDA": "The drop was market-wide; SPY fell 11.6%."}, inconclusive).passed
+    assert check_with(
+        {"NVDA": "The investigation could not tell whether the move was market-wide."}, inconclusive
+    ).passed
+
+
+def test_guardrail_catches_contradicting_causal(check_with, nvda_idiosyncratic):
+    report = check_with(
+        {"NVDA": "NVDA's 20.8% drop was driven by sector-wide selling, "
+                 "with volume at 3.23x its 20-day average."},  # fmt: skip
+        nvda_idiosyncratic,
+    )
+    (c,) = causal(report)
+    assert c.status == "unsupported_causal"
+    assert c.note == "says market_wide; NVDA's investigation found idiosyncratic"
+    assert report.n_unsupported_causal == 1 and not report.passed
+    # Denying the investigation's own finding contradicts it too.
+    report = check_with({"NVDA": "The drop was not idiosyncratic: SPY rose 0.3%."}, nvda_idiosyncratic)
+    assert "says not idiosyncratic" in causal(report)[0].note
+
+    good = check_with(
+        {"NVDA": "NVDA's 20.8% drop looks idiosyncratic: SPY rose 0.3% the same day "
+                 "while volume ran at 3.23x its 20-day average."},
+        nvda_idiosyncratic,
+    )  # fmt: skip
+    assert good.passed, [c for c in good.claims if c.status != "verified"]
+
+
+def test_guardrail_catches_uncited_evidence(check_with, nvda_market_wide):
+    # The live runs' reasoning said "SPY vol is 7.7x its baseline". 7.7 is the
+    # model's own arithmetic (0.783 / 0.102): no tool returned it.
+    report = check_with(
+        {"NVDA": "The move looks market-wide: SPY's 20-day volatility was 7.7x its baseline."},
+        nvda_market_wide,
+    )
+    bad = [c for c in report.claims if c.status == "uncited_evidence"]
+    assert len(bad) == 1 and bad[0].parsed_value == pytest.approx(7.7)
+    assert bad[0].asset == "NVDA" and "NVDA's tool results" in bad[0].note
+    assert report.n_uncited_evidence == 1 and not report.passed
+    # And with no traced figure in the section, the explanation is uncited too.
+    assert report.n_unsupported_causal == 1
+
+    # The tools' own figures pass: the 1.52 ratio is NVDA vol over SPY vol.
+    assert check_with(
+        {"NVDA": "The move looks market-wide: NVDA's volatility was 1.52x the benchmark's."},
+        nvda_market_wide,
+    ).passed
+    # A fabricated peer figure in a portfolio sentence about NVDA.
+    report = check_with("NVDA's correlation with its peers rose to 0.97.", nvda_market_wide)
+    assert statuses(report) == ["uncited_evidence"]
+    # With no investigation, an untraceable figure is plainly unverified.
+    report = check_with({"MSFT": "MSFT's correlation with its peers is 0.97."})
+    assert statuses(report) == ["unverified_number"]
+
+
+def test_evidence_is_per_ticker(check_with, nvda_market_wide):
+    # NVDA's tool figure attributed to MSFT is misattributed, not verified.
+    report = check_with({"MSFT": "MSFT's 20-day volatility on 2020-03-16 was 119.3%."}, nvda_market_wide)
+    assert statuses(report) == ["wrong_asset"]
+    assert report.claims[0].matched_field.startswith("NVDA.evidence[")
+    # Metrics no tool returns are checked on the snapshot only: 78.3% is SPY's
+    # volatility, not NVDA's VaR.
+    report = check_with({"NVDA": "NVDA's 95% VaR is 78.3%."}, nvda_market_wide)
+    assert statuses(report) == ["unverified_number"]
+    # Error results carry no figure.
+    failed = investigation(
+        "NVDA", "market_wide",
+        [ToolCall("check_peer_correlation", {"ticker": "NVDA", "window": 20}, "",
+                  {"error": "no_peer_group", "message": "no peer group configured"}, None,
+                  "no_peer_group")],
+    )  # fmt: skip
+    assert evidence_facts({"NVDA": failed}) == {"NVDA": []}
+
+
+def test_guardrail_allows_snapshot_relational(check_with):
+    report = check_with("Diversification benefit fell as pairwise correlations rose.")
+    assert report.passed, report.claims
+    (c,) = causal(report)
+    assert c.status == "verified" and c.note.startswith("relational")
+    # A relational marker pointing at something outside the data fails.
+    report = check_with({"NVDA": "NVDA's 20-day volatility eased as markets calmed."})
+    (c,) = causal(report)
+    assert c.status == "unsupported_causal" and '"markets calmed"' in c.note
+    # Directions on each side are still check 3's.
+    flipped = check_with("Diversification benefit widened as pairwise correlations eased.")
+    assert flipped.n_wrong_direction == 2 and flipped.n_unsupported_causal == 0
+
+
+def test_as_is_relational_only_as_a_conjunction(check_with):
+    for sentence in (
+        "As of 2020-03-20, portfolio 95% VaR is 1.87%.",
+        "NVDA's 95% VaR is 3.1%, as high as any holding's.",
+        "Risk measures such as VaR are computed daily.",
+        "Portfolio VaR rose to 1.87%, as expected.",
+    ):
+        assert causal(check_with(sentence)) == [], sentence
+
+
+def test_guardrail_portfolio_paragraph_can_pass(check_with, snapshot, bt):
+    paragraph = (
+        "Portfolio 95% VaR is 1.87%, in line with the 1.72% parametric estimate. "
+        "As mean pairwise correlation rose to 0.52, the diversification benefit fell to 0.58%. "
+        "Portfolio volatility rose to 22.6% alongside higher 20-day volatility in AAPL and MSFT. "
+        "NVDA remains the largest contributor, reflecting its 95% VaR of 3.1% and 25% weight, "
+        "consistent with its 27 breaches against 25.2 expected."
+    )
+    # Zero investigations, passed as an empty list (a run with no escalation) or not at all.
+    for investigations in ([], None):
+        report = verify_commentary(paragraph, snapshot, bt, investigations=investigations)
+        assert report.passed, [c for c in report.claims if c.status != "verified"]
+        assert report.n_verified == len(report.claims)
+    relational = causal(report)
+    assert len(relational) == 4 and all(c.status == "verified" for c in relational)
+    # The regression this guards: the same paragraph with one explanatory
+    # marker fails, but only that sentence.
+    report = check_with(paragraph.replace("alongside", "driven by"))
+    assert report.n_unsupported_causal == 1

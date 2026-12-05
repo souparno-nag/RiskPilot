@@ -30,7 +30,8 @@ user's `eval/diagnostics_check.py` runs), T4.2 (OpenRouter adapter, mocked
 HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
 (guardrail checks 1–3). In Phase 5, T5.1 (investigator subgraph, mocked
 LLM), T5.2 (`Send` fan-out) and T5.3 (real LLM + prompt, three live smoke
-runs by the user) are done, so Phase 5 is complete. Next is Phase 6 (T6.1). `tasks.md`
+runs by the user) are done, so Phase 5 is complete. In Phase 6, T6.2 (guardrail
+checks 4–5) is done ahead of T6.1. Next is T6.1. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
@@ -104,9 +105,13 @@ What's in place and expected by later tasks:
   `peers`/`benchmark` from state. It never raises: failures are error
   `ToolCall`s. `BacktestResult.breach_dates` feeds `check_breach_clustering`.
 - **Guardrail:** `riskpilot.core.guardrail.verify_commentary(sections,
-  snapshot, backtest, anomalies, rel_tol=...)` runs checks 1–3 and returns a
-  `GuardrailReport`. The reading rules are in design §10.5. T6.2 adds checks
-  4–5 (`investigations`) to the same function.
+  snapshot, backtest, anomalies, investigations=..., rel_tol=...)` runs
+  checks 1–5 and returns a `GuardrailReport`. The reading rules are in
+  design §10.5. Every check-4/5 `Claim` has a `note` saying what to fix, for
+  the T6.4 retry. The writer (T6.1) must use explanatory language only for
+  investigated tickers, name the hypothesis, and cite a tool figure in the
+  same section. It must never name an outside event: "COVID-19" fails even
+  when the investigation agrees.
 - **LLM adapter:** `riskpilot.adapters.llm.LLMClient.from_config(cfg)`, then
   `client.call(prompt, stage=..., errors=errors)` returns an `LLMResponse`
   (`content`, `parsed` JSON object or `None`, `model`, tokens, latency) or

@@ -480,6 +480,9 @@ class Claim:
     status: Literal["verified", "unverified_number", "wrong_asset",
                     "wrong_direction", "unsupported_causal",
                     "uncited_evidence"]
+    note: Optional[str] = None # why, in words: what the writer has to fix.
+                               # Checks 4-5 always set it; the
+                               # self-correction cycle sends it back
 
 @dataclass(frozen=True)
 class GuardrailReport:
@@ -1182,6 +1185,79 @@ Every figure the commentary attributes to an investigation must appear in some
 to run; it cannot introduce a number no tool returned. This check is what makes
 "an LLM decides what to compute but never computes" enforceable rather than
 aspirational.
+
+**Reading rules for checks 4–5 (T6.2).** `verify_commentary(...,
+investigations=...)` takes `state["investigations"]` (a list) or a dict by
+ticker. With none, every explanatory claim fails and relational claims stand
+on the snapshot alone. Every check-4 and check-5 claim carries a `note` in
+words.
+
+- *Evidence facts.* `evidence_facts(investigations)` flattens each numeric
+  `result_values` entry of a non-error `ToolCall` into a fact at
+  `<TICKER>.evidence[i].<tool>.<key>` (`[j]` per list item). Ints (counts,
+  durations) match exactly. Bools, strings and error results carry no figure.
+- *Check 5 on a number.* A number that checks 1–2 left unverified, or gave to
+  another asset, is tried against the evidence. The asset's own evidence (any
+  investigation's, when the asset is the portfolio) → `verified`. Another
+  ticker's evidence, for a number that was unverified → `wrong_asset`. This
+  doesn't apply to a number read as a metric no tool returns (VaR, kurtosis,
+  weight, diversification and the like): those are checked on the snapshot
+  only. A number still unmatched is `uncited_evidence` when its sentence
+  speaks for an investigation and its asset has one, or is the portfolio
+  while some investigation exists. A sentence speaks for an investigation
+  when it is explanatory, states a hypothesis, or names tool evidence
+  (benchmark, peers, volume, drawdown, analogs, baseline, investigation,
+  clustering) or a ticker a tool returned (the benchmark, the peers).
+  Otherwise it is `unverified_number` as before. Matching is by presence in
+  the result values, as the rule above says, not by key: a figure is
+  traceable or it isn't. A figure verified against the snapshot is
+  deterministic data and passes in any sentence.
+- *Check 3 next to evidence.* A direction word whose clause names tool
+  evidence ("peer correlation rose") is about a tool result, not the
+  snapshot's `change`, so check 3 doesn't judge it.
+- *Check 4, one claim per sentence, in this order:*
+  1. **Outside event.** A sentence that names something no data source in
+     the system knows fails as `unsupported_causal`, in either category,
+     with or without a marker. That means a word from `EVENT_WORDS`
+     (pandemic, COVID, earnings, tariffs, rate cut, news, sentiment...), or
+     a capitalized word mid-sentence that is not a holding, a name some tool
+     returned, a month, a weekday or one of the commentary's own terms (VaR,
+     Kupiec, Investigator...). So `COVID-19`, `Fed` and `S&P` all fail.
+     Naming an event next to a move is an implied cause. The Investigator's
+     `reasoning` is not a data source: in the T5.3 live runs it named
+     COVID-19 although no tool returned it. A token like `COVID-19` is a
+     name, not the figure 19.
+  2. **Category B, explanatory.** The sentence has an `EXPLANATORY` marker
+     (the list above, plus because, owing to, thanks to, triggered/sparked/
+     fuelled/spurred/prompted by, attributable/attributed to, explained by,
+     stemming/resulting from, result of), or it uses a hypothesis term:
+     idiosyncratic or stock-/company-specific; market-wide, broad-market or
+     sector-wide; regime or structural; data error, stale price and the
+     like. The assets it is about are the holdings (or "portfolio") named
+     before the marker. Failing that, the section's ticker; failing that,
+     any holding named; failing that, the portfolio. Each needs, in order:
+     - an investigation (the portfolio never has one);
+     - a hypothesis other than `inconclusive`. An inconclusive one supports
+       no cause, but a sentence about it that states no cause passes;
+     - no contradiction: the sentence doesn't state another hypothesis or
+       deny this one. A term is denied when a negation precedes it in its
+       clause, or right before it: "not", "rather than", "instead of",
+       "unlike", "whether", "ruled out";
+     - the hypothesis stated;
+     - a figure from that investigation's evidence, verified by check 5
+       anywhere in the same section.
+  3. **Category A, relational.** The sentence has a `RELATIONAL` marker (the
+     list above, plus amid and coinciding with). "As" counts only as a
+     conjunction: not "as of", "such as", "as well as", "as high as",
+     "as expected", or "seen/defined/flagged... as". The sentence splits
+     at its markers, and a sentence-initial marker's phrase ends at its
+     comma. Every part must name data: a metric, a holding, a figure, a
+     backtest or anomaly word (calibrated, independent, anomaly...), or,
+     for an investigated asset, tool evidence. "Volatility eased as markets
+     calmed" fails. `extract_quantities` and `relationship_holds` in the
+     sketch above are checks 1 and 3 on the same sentence, so a missing
+     figure stays `unverified_number`, a reversed direction stays
+     `wrong_direction`, and the relational claim itself is `verified`.
 
 ```
 passed = (no unverified numbers) and (no attribution errors)
@@ -2263,7 +2339,7 @@ flattering one.
 | `test_escalation_ignores_old_anomalies` | A high-severity anomaly older than `recency_window_days` does not escalate; the same record inside the window does |
 | `test_guardrail_catches_misattribution` | NVDA's real VaR attributed to MSFT → `wrong_asset` |
 | `test_guardrail_catches_reversed_direction` | "volatility rose" when it fell → `wrong_direction` |
-| `test_guardrail_catches_external_causal` | "due to the Fed decision" → `unsupported_causal` |
+| `test_guardrail_catches_external_causal` | "due to the Fed decision" → `unsupported_causal`; so is "driven by the COVID-19 crash" even when the hypothesis matches the investigation and the evidence is cited, and in relational or marker-free sentences |
 | `test_guardrail_allows_investigated_causal` | Claim matching hypothesis + citing evidence chain → verified |
 | `test_guardrail_catches_contradicting_causal` | "sector-wide selling" on an `idiosyncratic` verdict → `unsupported_causal` |
 | `test_guardrail_catches_uncited_evidence` | Figure attributed to investigation but absent from every `result_values` → `uncited_evidence` |
