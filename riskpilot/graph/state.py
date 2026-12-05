@@ -112,7 +112,9 @@ class InvestigationState(TypedDict, total=False):
     reasoning: Optional[str]  # the latest LLM turn's reasoning
     model: Optional[str]  # the model the LLM reported for its latest turn
     error: Optional[str]  # why the LLM half failed (no response, unusable
-    # JSON); conclude_node then sets terminated_by="error"
+    # JSON, timeout); conclude_node then sets terminated_by="error"
+    deadline: Optional[float]  # clock() reading past which no LLM call
+    # starts; set by the investigate wrapper (investigator.timeout_seconds)
 
     # terminal
     result: Optional[InvestigationResult]

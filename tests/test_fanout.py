@@ -279,3 +279,14 @@ def test_format_result_lists_investigations(investigated):
     text = format_result(final)
     assert "Investigations: 3" in text
     assert all(t in text.split("Investigations: 3")[1] for t in CRASHED)
+
+
+def test_graph_logs_each_parallel_investigation(cfg, tmp_path):
+    from riskpilot.adapters.investigation_log import InvestigationLog
+
+    log = InvestigationLog(tmp_path / "investigator_log.jsonl")
+    run(cfg, as_of=AS_OF, fetch=make_fetch(tmp_path / "cache"), llm=TickerLLM(), investigation_log=log)
+    records = [json.loads(line) for line in log.path.read_text().splitlines()]
+    assert sorted(r["ticker"] for r in records) == sorted(CRASHED)
+    assert all(r["as_of"] == AS_OF.isoformat() and r["terminated_by"] == "concluded" for r in records)
+    assert all(r["evidence_chain"][0]["args"]["ticker"] == r["ticker"] for r in records)

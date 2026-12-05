@@ -29,7 +29,8 @@ Phase 4 is done: T4.1 (diagnostic tools, confirmed on real data by the
 user's `eval/diagnostics_check.py` runs), T4.2 (OpenRouter adapter, mocked
 HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
 (guardrail checks 1–3). In Phase 5, T5.1 (investigator subgraph, mocked
-LLM) and T5.2 (`Send` fan-out) are done. Next is T5.3. `tasks.md`
+LLM) and T5.2 (`Send` fan-out) are done. T5.3 (real LLM + prompt) is built
+and waits on the user's two live smoke runs. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
@@ -118,6 +119,13 @@ What's in place and expected by later tasks:
   through the module, so tests can spy on it. Tests use a scripted fake LLM
   (`ScriptedLLM` in `tests/test_investigator.py`; the thread-safe
   `TickerLLM` in `tests/test_fanout.py` for parallel branches).
+- **Investigator prompt, timeout, log:** `riskpilot/prompts/investigator.txt`
+  (filled by `subgraph.render_prompt`); `investigate` sets a `deadline` and
+  stops waiting at it; pass `investigation_log=InvestigationLog()`
+  (`adapters/investigation_log.py`) to `build_graph`/`run` in real runs so
+  every investigation lands in `eval/investigator_log.jsonl`.
+  `eval/investigator_smoke.py --as-of DATE` is a free dry run; `--live`
+  calls the model.
 - **Model and key live in `.env`** (gitignored): `OPENROUTER_API_KEY` and
   `OPENROUTER_MODEL`, which overrides `llm.model` (still `null` in config).
   Never print the key. Every real API call still needs the user's go-ahead.

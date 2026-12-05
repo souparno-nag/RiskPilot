@@ -17,6 +17,8 @@ reaches the graph.
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -26,6 +28,7 @@ from riskpilot.core import anomaly, backtest, escalation, risk
 from riskpilot.core import returns as core_returns
 from riskpilot.graph.routers import frozen_holdings, missing_holdings
 from riskpilot.graph.state import InvestigationState, RiskPilotState
+from riskpilot.graph.subgraph import investigation_result, timeout_message
 from riskpilot.models import InvestigationResult, MarketPanel
 
 logger = logging.getLogger(__name__)
@@ -44,6 +47,7 @@ __all__ = [
     "iforest",
     "merge_anomalies",
     "select_escalations",
+    "InvestigationLogger",
     "investigate",
     "unavailable_investigation",
 ]
@@ -266,7 +270,17 @@ def unavailable_investigation(ticker: str, reason: str) -> InvestigationResult:
     )
 
 
-def investigate(payload: InvestigationState, cfg: RiskPilotConfig, investigator: Any) -> dict:
+InvestigationLogger = Callable[..., None]
+"""``log(payload, result, *, hypothesis_trace, elapsed_s)``, `InvestigationLog`'s shape."""
+
+
+def investigate(
+    payload: InvestigationState,
+    cfg: RiskPilotConfig,
+    investigator: Any,
+    log: InvestigationLogger | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict:
     """Run one investigation and return ``{"investigations": [result]}``, nothing else.
 
     A wrapper around the compiled subgraph (``graph.subgraph``), not the
@@ -276,19 +290,56 @@ def investigate(payload: InvestigationState, cfg: RiskPilotConfig, investigator:
     raise ``InvalidUpdateError``. ``investigations`` has the ``operator.add``
     reducer, so the N ``Send`` branches merge.
 
+    **Timeout** (``investigator.timeout_seconds``, §12.0 "Safety bounds").
+    The subgraph gets a ``deadline``, after which it starts no LLM call. It
+    runs in a daemon thread, and the wrapper stops waiting at the deadline
+    too, for a call that hangs. Either way the result is
+    ``terminated_by="error"`` and keeps the evidence gathered so far. The
+    abandoned thread ends at its next deadline check.
+
     A failure inside the subgraph, including hitting ``recursion_limit``,
     becomes a ``terminated_by="error"`` result for this ticker only: the
-    other branches run on (§17).
+    other branches run on (§17). Every result, whatever the path, goes to
+    ``log`` (``eval/investigator_log.jsonl`` in real runs).
     """
     ticker = payload["ticker"]
-    try:
-        final = investigator.invoke(
-            payload, config={"recursion_limit": cfg.thresholds.investigator.recursion_limit}
-        )
+    timeout = cfg.thresholds.investigator.timeout_seconds
+    start = clock()
+    run_state = {**payload, "deadline": start + timeout}
+    latest: dict[str, Any] = {"state": run_state}
+    outcome: dict[str, Any] = {}
+    done = threading.Event()
+
+    def work() -> None:
+        try:
+            for state in investigator.stream(
+                run_state,
+                config={"recursion_limit": cfg.thresholds.investigator.recursion_limit},
+                stream_mode="values",
+            ):
+                latest["state"] = state
+            outcome["final"] = latest["state"]
+        except BaseException as e:  # reported by the waiting side
+            outcome["error"] = e
+        finally:
+            done.set()
+
+    threading.Thread(target=work, name=f"investigate-{ticker}", daemon=True).start()
+    if not done.wait(timeout):
+        final = {**latest["state"], "error": timeout_message(timeout)}
+        logger.warning("investigation of %s timed out after %ss", ticker, timeout)
+        result = investigation_result(final, cfg)
+    elif "error" in outcome:
+        e = outcome["error"]
+        logger.error("investigation of %s failed", ticker, exc_info=e)
+        final = latest["state"]
+        result = unavailable_investigation(ticker, f"{type(e).__name__}: {e}")
+    else:
+        final = outcome["final"]
         result = final.get("result")
         if result is None:
-            raise RuntimeError("the investigator ended without a result")
-    except Exception as e:  # one failed investigation must not end the run
-        logger.exception("investigation of %s failed", ticker)
-        result = unavailable_investigation(ticker, f"{type(e).__name__}: {e}")
+            result = unavailable_investigation(ticker, "the investigator ended without a result")
+
+    if log is not None:
+        log(payload, result, hypothesis_trace=final.get("hypothesis_trace"), elapsed_s=clock() - start)
     return {"investigations": [result]}

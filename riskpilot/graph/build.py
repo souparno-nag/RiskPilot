@@ -64,13 +64,16 @@ def build_graph(
     *,
     fetch: nodes.Fetch = nodes.default_fetch,
     llm: LLM | None = None,
+    investigation_log: nodes.InvestigationLogger | None = None,
 ):
     """The compiled main graph for ``cfg``.
 
     ``fetch`` is the market-data call (`market_data.fetch_panel`'s shape):
     the dashboard passes its Streamlit-cached fetch, tests a fake one.
     ``llm`` drives the investigators (`LLMClient` or a test fake); ``None``
-    skips the investigation stage.
+    skips the investigation stage. ``investigation_log`` receives every
+    finished investigation: real runs pass an `InvestigationLog`, which
+    appends to ``eval/investigator_log.jsonl``.
     Raises ``ValueError`` here, before any fetch, if the VaR levels or vol
     windows in config don't match the `AssetRisk` fields.
     """
@@ -88,7 +91,10 @@ def build_graph(
     g.add_node("select_escalations", partial(nodes.select_escalations, cfg=cfg))
     if llm is not None:
         investigator = build_investigator(cfg, llm)
-        g.add_node("investigate", partial(nodes.investigate, cfg=cfg, investigator=investigator))
+        g.add_node(
+            "investigate",
+            partial(nodes.investigate, cfg=cfg, investigator=investigator, log=investigation_log),
+        )
 
     dq = partial(data_quality_router, cfg=cfg)
     g.add_edge(START, "fetch_data")
@@ -135,9 +141,11 @@ def run(
     as_of: dt.date | None = None,
     fetch: nodes.Fetch = nodes.default_fetch,
     llm: LLM | None = None,
+    investigation_log: nodes.InvestigationLogger | None = None,
 ) -> RiskPilotState:
     """Build the graph and invoke it once; returns the final state."""
-    return build_graph(cfg, fetch=fetch, llm=llm).invoke(initial_state(cfg, as_of))
+    graph = build_graph(cfg, fetch=fetch, llm=llm, investigation_log=investigation_log)
+    return graph.invoke(initial_state(cfg, as_of))
 
 
 # --------------------------------------------------------------------------

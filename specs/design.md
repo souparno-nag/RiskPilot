@@ -596,7 +596,11 @@ class InvestigationState(TypedDict, total=False):
     reasoning: Optional[str]          # the latest LLM turn's reasoning
     model: Optional[str]              # the model the LLM reported, latest turn
     error: Optional[str]              # why the LLM half failed (no response,
-                                      # unusable reply) → terminated_by="error"
+                                      # unusable reply, timeout)
+                                      # → terminated_by="error"
+    deadline: Optional[float]         # clock() reading past which no LLM
+                                      # call starts; set by the investigate
+                                      # wrapper from timeout_seconds
 
     # terminal
     result: Optional[InvestigationResult]
@@ -1663,9 +1667,9 @@ investigator_graph = sub.compile(checkpointer=checkpointer)
 ```
 
 A capped run takes 14 graph steps (7 investigator, 6 tools, 1 conclude),
-inside `recursion_limit` 25. Until T5.3 the prompt is a minimal inline
-template in `graph/subgraph.py` (`render_prompt`); T5.3 moves it to
-`prompts/investigator.txt` and adds the timeout and the log.
+inside `recursion_limit` 25. `render_prompt` fills
+`prompts/investigator.txt` (below); `investigation_result(state, cfg)` is
+`conclude_node`'s result-building, which the wrapper reuses on a timeout.
 
 #### Runtime fan-out
 
@@ -1758,6 +1762,10 @@ real model.
 ```
 You are investigating why {ticker} was flagged for elevated risk.
 
+CONTEXT
+Run date (as_of): {as_of}. No data exists after this date.
+Benchmark: {benchmark}. Configured peers of {ticker}: {peers}.
+
 TRIGGER
 {trigger}
 
@@ -1766,6 +1774,11 @@ EVIDENCE GATHERED SO FAR
 
 AVAILABLE TOOLS
 {tools}
+
+Tool arguments: "ticker" is a symbol, "date" is YYYY-MM-DD (a non-trading
+day snaps back to the session before), "window" is a number of trading days
+from 5 to 250. Give exactly the arguments a tool lists; the data is supplied
+for you.
 
 Iteration {iteration} of {max}. {remaining} calls remain.
 
@@ -1788,7 +1801,20 @@ Do not cite any number that does not appear in EVIDENCE.
 Return JSON: {"action": "call_tool"|"conclude", "tool": ..., "args": {...},
               "working_hypothesis": ..., "working_confidence": ...,
               "reasoning": ...}
+working_confidence is one of low, medium, high. On "conclude", omit tool
+and args.
 ```
+
+**Filling it (T5.3).** `render_prompt` makes one pass over the `{name}`
+placeholders, so the JSON braces stay literal and nothing substituted (a tool
+summary, say) is read as a placeholder. `as_of` is `snapshot.as_of`; the LLM
+needs it to choose dates, and the trigger's anomaly may be days earlier.
+`{trigger}` is `format_trigger`: the escalation path, the anomaly (date,
+metric, value, score, agreement), the forest score on path (b), and the
+backtest summary, but not the backtest's breach dates (≈ 40 dates of
+tokens; `check_breach_clustering` returns them on request). `{tools}` lists
+each tool's LLM arguments and docstring summary (`TOOLS`). `{evidence}`
+numbers each call with its args, error code if any, and `result_summary`.
 
 The `inconclusive` instruction is load-bearing. Without it the model will
 always produce a confident hypothesis, because that is what the schema seems
@@ -1807,6 +1833,16 @@ exit and then *measure whether it uses it*.
 | Tool errors → evidence | always | One failing tool killing the run |
 | Per-investigation timeout | 60s | Hung LLM call blocking the pipeline |
 
+**Timeout (T5.3).** The `investigate` wrapper sets `deadline = clock() +
+timeout_seconds` in the subgraph's input. `investigator_node` starts no LLM
+call past it and ends with `error="timed out: ..."`. A call already in flight
+can still overrun (the adapter's own HTTP timeout is 60 s per attempt), so
+the wrapper also runs the subgraph in a daemon thread, streaming its state,
+and stops waiting at the deadline. It then builds the result from the last
+state it saw (`investigation_result`). Either way the result is
+`terminated_by="error"` and keeps the evidence gathered so far. The abandoned
+thread stops at its next deadline check, and its result is discarded.
+
 Hitting the iteration cap is a **normal outcome**, not an error: conclude from
 whatever evidence exists, set `terminated_by="iteration_cap"`, and surface that
 on the dashboard so a capped investigation is visibly distinct from a concluded
@@ -1818,6 +1854,16 @@ Append to `eval/investigator_log.jsonl` on every run: ticker, trigger,
 full evidence chain, hypothesis, confidence, `n_iterations`, `terminated_by`,
 and per-call `changed_hypothesis`. Tool-call efficiency, hypothesis
 distribution, and inconclusive rate (§14.3) are all computed from this log.
+
+As built (T5.3, `adapters/investigation_log.py`): the `investigate` wrapper
+calls `log(payload, result, hypothesis_trace=..., elapsed_s=...)` once per
+investigation, on every path (concluded, capped, timed out, failed). Real
+runs pass `InvestigationLog()` as `build_graph(..., investigation_log=...)`.
+Each line also has `as_of`, `priority`, `reasoning`, `model`,
+`hypothesis_trace`, `elapsed_s` and `logged_at`. Values are plain JSON:
+dataclasses become objects, dates ISO strings, NaN `null`. Writing never
+raises. Prompts and responses aren't logged; per-call latency and tokens are
+in `eval/llm_calls.jsonl` (§12.1).
 
 `changed_hypothesis` is assigned retroactively by `label_efficiency`, not in
 `tool_node`. When the tool runs, the LLM hasn't read its result, so there is
@@ -2400,7 +2446,7 @@ contains duplicates.
 | Diagnostic tool raises | Structured error in `result_values`, loop continues | Tool row shows failure in the chain |
 | Investigator repeats identical call | Refusal note returned instead of re-running | Visible in evidence chain |
 | One investigation fails entirely | The `investigate` wrapper catches it and returns a `terminated_by="error"` result for that ticker; other `Send` branches unaffected | That ticker shows "investigation unavailable" |
-| Investigator timeout (60s) | Abandon, `terminated_by="error"` | Metrics shown without investigation |
+| Investigator timeout (60s) | No new LLM call past the deadline; the wrapper stops waiting at it. `terminated_by="error"`, evidence so far kept | Metrics shown; investigation marked timed out |
 | Self-correction exhausts 2 retries | Render with guardrail flags | ⚠ badge + retry count |
 | Guardrail finds unverified claims | Render anyway, flagged | ⚠ N unverified claims + detail expander |
 

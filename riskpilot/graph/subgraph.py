@@ -24,6 +24,11 @@ error. The no-repeat guard refuses a tool+args signature already run
 evidence[i] was asked for in turn i and first read in turn i+1, so a result
 no later turn read stays ``None``.
 
+**Timeout.** When state carries a ``deadline`` (a ``clock()`` reading, set
+by the ``investigate`` wrapper), no LLM call starts after it: the run
+concludes with ``terminated_by="error"``, keeping the evidence gathered. The
+wrapper also stops waiting at the deadline, for a call that hangs.
+
 Nodes take ``(state, cfg, llm)``; `build_investigator` binds ``cfg`` and
 ``llm`` with ``functools.partial``. ``llm`` is anything with
 `LLMClient.call`'s shape; tests pass a scripted fake.
@@ -32,8 +37,12 @@ Nodes take ``(state, cfg, llm)``; `build_investigator` binds ``cfg`` and
 from __future__ import annotations
 
 import json
+import re
+import time
+from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 from typing import Any, Protocol
 
 from langgraph.graph import END, StateGraph
@@ -42,20 +51,24 @@ from riskpilot.adapters.config_loader import RiskPilotConfig
 from riskpilot.adapters.llm import LLMResponse
 from riskpilot.core import diagnostics
 from riskpilot.graph.state import InvestigationState
-from riskpilot.models import InvestigationResult, ToolCall
+from riskpilot.models import AnomalyRecord, BacktestResult, InvestigationResult, ToolCall
 
 __all__ = [
     "HYPOTHESES",
     "CONFIDENCES",
     "LLM",
+    "PROMPT_PATH",
     "STAGE",
     "build_investigator",
+    "format_trigger",
+    "investigation_result",
     "call_signature",
     "conclude_node",
     "investigation_router",
     "investigator_node",
     "label_efficiency",
     "render_prompt",
+    "timeout_message",
     "tool_node",
 ]
 
@@ -72,33 +85,15 @@ class LLM(Protocol):
 
 
 # --------------------------------------------------------------------------
-# Prompt (T5.3 moves the template to prompts/investigator.txt)
+# Prompt (prompts/investigator.txt, design §12.0)
 # --------------------------------------------------------------------------
 
-_PROMPT = """\
-You are investigating why {ticker} was flagged for elevated risk.
+PROMPT_PATH = Path(__file__).resolve().parents[1] / "prompts" / "investigator.txt"
+_PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
-TRIGGER
-{trigger}
 
-EVIDENCE GATHERED SO FAR
-{evidence}
-
-AVAILABLE TOOLS
-{tools}
-
-Iteration {iteration} of {max_iterations}. {remaining} calls remain.
-
-Each turn, either call ONE tool that would most change your current
-hypothesis, or conclude.
-
-Your hypothesis must be one of: {hypotheses}.
-Your confidence must be one of: {confidences}.
-
-Return JSON: {{"action": "call_tool"|"conclude", "tool": ..., "args": {{...}},
-              "working_hypothesis": ..., "working_confidence": ...,
-              "reasoning": ...}}
-"""
+def _template() -> str:
+    return PROMPT_PATH.read_text(encoding="utf-8")
 
 
 def _tool_schema() -> str:
@@ -118,20 +113,71 @@ def _format_evidence(evidence: list[ToolCall]) -> str:
     return "\n".join(lines)
 
 
+_PATHS = {
+    "a": "a confirmed univariate anomaly",
+    "b": "an extreme isolation-forest score",
+    "c": "a VaR backtest failure",
+}
+
+
+def format_trigger(trigger: dict) -> str:
+    """The escalation trigger as a few readable lines (§11.3).
+
+    Only the fields that say why the ticker escalated: not the backtest's
+    breach dates, which `check_breach_clustering` returns if asked.
+    """
+    lines = []
+    path = trigger.get("path")
+    if path in _PATHS:
+        lines.append(f"Escalated by path ({path}): {_PATHS[path]}.")
+    a = trigger.get("anomaly")
+    if isinstance(a, AnomalyRecord):
+        lines.append(
+            f"Anomaly on {a.observed_on}: {a.metric} = {a.value:.4f}, score {a.score:+.3f} "
+            f"({a.method}), severity {a.severity}, detectors agreeing: {a.agreement}."
+        )
+    if "iforest_score" in trigger:
+        lines.append(
+            f"Isolation-forest score {trigger['iforest_score']:+.3f} vs extreme cutoff "
+            f"{trigger['iforest_threshold']:+.3f} (lower = more anomalous)."
+        )
+    bt = trigger.get("backtest")
+    if isinstance(bt, BacktestResult):
+        lines.append(
+            f"95% VaR backtest: {bt.status}, {bt.n_breaches} breaches vs "
+            f"{bt.expected_breaches:.1f} expected over {bt.n_days} days, "
+            f"breaches {'independent' if bt.independent else 'clustered'}."
+        )
+    if "corroborated" in trigger:
+        lines.append(f"Backtest corroborates the anomaly: {'yes' if trigger['corroborated'] else 'no'}.")
+    if not lines:
+        return json.dumps(trigger, sort_keys=True, default=str)
+    return "\n".join(lines)
+
+
 def render_prompt(state: InvestigationState, *, max_iterations: int) -> str:
-    """The investigator prompt for the current turn."""
+    """The investigator prompt for the current turn, from ``prompts/investigator.txt``.
+
+    One pass over the template's ``{name}`` placeholders, so the JSON braces
+    in it stay literal and nothing substituted is read as a placeholder.
+    """
     iteration = state.get("iteration", 0)
-    return _PROMPT.format(
-        ticker=state["ticker"],
-        trigger=json.dumps(state.get("trigger", {}), sort_keys=True, default=str),
-        evidence=_format_evidence(state.get("evidence", [])),
-        tools=_tool_schema(),
-        iteration=iteration,
-        max_iterations=max_iterations,
-        remaining=max_iterations - iteration,
-        hypotheses=", ".join(HYPOTHESES),
-        confidences=", ".join(CONFIDENCES),
-    )
+    snapshot = state.get("snapshot")
+    trigger = state.get("trigger") or {}
+    peers = state.get("peers") or []
+    values = {
+        "ticker": state["ticker"],
+        "as_of": str(snapshot.as_of) if snapshot is not None else "unknown",
+        "benchmark": state.get("benchmark") or "none",
+        "peers": ", ".join(peers) if peers else "none configured",
+        "trigger": format_trigger(trigger) if isinstance(trigger, dict) else str(trigger),
+        "evidence": _format_evidence(state.get("evidence", [])),
+        "tools": _tool_schema(),
+        "iteration": str(iteration),
+        "max": str(max_iterations),
+        "remaining": str(max_iterations - iteration),
+    }
+    return _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), _template())
 
 
 # --------------------------------------------------------------------------
@@ -151,17 +197,26 @@ def _stop(error: str | None = None, **update) -> dict:
     return out
 
 
-def investigator_node(state: InvestigationState, cfg: RiskPilotConfig, llm: LLM) -> dict:
+def investigator_node(
+    state: InvestigationState,
+    cfg: RiskPilotConfig,
+    llm: LLM,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict:
     """One LLM turn: ask for a tool (``pending_tool``/``pending_args``) or conclude.
 
     At the iteration cap no LLM call is made: the run concludes from the
-    evidence already gathered. A failed call or an unusable reply ends the
-    investigation with an ``error``; an unknown tool does not (tool_node
-    turns it into evidence).
+    evidence already gathered. Past the ``deadline``, a failed call, or an
+    unusable reply ends the investigation with an ``error``; an unknown tool
+    does not (tool_node turns it into evidence).
     """
-    max_iterations = cfg.thresholds.investigator.max_iterations
+    inv = cfg.thresholds.investigator
+    max_iterations = inv.max_iterations
     if state.get("iteration", 0) >= max_iterations:
         return _stop()
+    deadline = state.get("deadline")
+    if deadline is not None and clock() >= deadline:
+        return _stop(timeout_message(inv.timeout_seconds))
 
     errors: list[str] = []
     response = llm.call(render_prompt(state, max_iterations=max_iterations), stage=STAGE, errors=errors)
@@ -248,12 +303,19 @@ def label_efficiency(evidence: list[ToolCall], trace: list[tuple[str, str]]) -> 
     ]
 
 
-def conclude_node(state: InvestigationState, cfg: RiskPilotConfig, llm: LLM) -> dict:
-    """Build the `InvestigationResult` on every path: concluded, capped or failed.
+def timeout_message(seconds: float) -> str:
+    return f"timed out: the {seconds:g}s per-investigation budget ran out"
+
+
+def investigation_result(
+    state: InvestigationState, cfg: RiskPilotConfig, *, model: str | None = None
+) -> InvestigationResult:
+    """The `InvestigationResult` for a loop state, on every path: concluded, capped or failed.
 
     On the cap the hypothesis is the LLM's latest working one, which it held
     before reading the last result. On an error it is ``inconclusive``. A
     label outside the schema becomes ``inconclusive``/``low``, with a note.
+    ``model`` is the fallback when no LLM turn reported one.
     """
     iteration = state.get("iteration", 0)
     reasoning = state.get("reasoning") or ""
@@ -277,7 +339,7 @@ def conclude_node(state: InvestigationState, cfg: RiskPilotConfig, llm: LLM) -> 
         notes.append(f"Confidence {confidence!r} is not a valid label; recorded as low.")
         confidence = "low"
 
-    result = InvestigationResult(
+    return InvestigationResult(
         ticker=state["ticker"],
         hypothesis=hypothesis,
         confidence=confidence,
@@ -285,9 +347,13 @@ def conclude_node(state: InvestigationState, cfg: RiskPilotConfig, llm: LLM) -> 
         reasoning=" ".join([reasoning, *notes]).strip(),
         n_iterations=iteration,
         terminated_by=terminated_by,
-        model=state.get("model") or getattr(llm, "model", None) or "",
+        model=state.get("model") or model or "",
     )
-    return {"result": result}
+
+
+def conclude_node(state: InvestigationState, cfg: RiskPilotConfig, llm: LLM) -> dict:
+    """Write ``result``: `investigation_result` for the final loop state."""
+    return {"result": investigation_result(state, cfg, model=getattr(llm, "model", None))}
 
 
 def investigation_router(state: InvestigationState, cfg: RiskPilotConfig) -> str:
@@ -306,15 +372,22 @@ def investigation_router(state: InvestigationState, cfg: RiskPilotConfig) -> str
 # --------------------------------------------------------------------------
 
 
-def build_investigator(cfg: RiskPilotConfig, llm: LLM, *, checkpointer=None):
+def build_investigator(
+    cfg: RiskPilotConfig,
+    llm: LLM,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    checkpointer=None,
+):
     """The compiled investigator subgraph for ``cfg``, driven by ``llm``.
 
     Invoke it with a ``Send``-style payload (ticker, trigger, context) and
     ``config={"recursion_limit": cfg.thresholds.investigator.recursion_limit}``;
-    the final state's ``result`` is the `InvestigationResult`.
+    the final state's ``result`` is the `InvestigationResult`. ``clock``
+    reads the payload's ``deadline``; it must be the clock that set it.
     """
     sub = StateGraph(InvestigationState)
-    sub.add_node("investigator", partial(investigator_node, cfg=cfg, llm=llm))
+    sub.add_node("investigator", partial(investigator_node, cfg=cfg, llm=llm, clock=clock))
     sub.add_node("tools", partial(tool_node, cfg=cfg))
     sub.add_node("conclude", partial(conclude_node, cfg=cfg, llm=llm))
     sub.set_entry_point("investigator")

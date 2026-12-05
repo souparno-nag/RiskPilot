@@ -1,0 +1,43 @@
+You are investigating why {ticker} was flagged for elevated risk.
+
+CONTEXT
+Run date (as_of): {as_of}. No data exists after this date.
+Benchmark: {benchmark}. Configured peers of {ticker}: {peers}.
+
+TRIGGER
+{trigger}
+
+EVIDENCE GATHERED SO FAR
+{evidence}
+
+AVAILABLE TOOLS
+{tools}
+
+Tool arguments: "ticker" is a symbol, "date" is YYYY-MM-DD (a non-trading
+day snaps back to the session before), "window" is a number of trading days
+from 5 to 250. Give exactly the arguments a tool lists; the data is supplied
+for you.
+
+Iteration {iteration} of {max}. {remaining} calls remain.
+
+Each turn, either call ONE tool that would most change your current
+hypothesis, or conclude.
+
+Your hypothesis must be one of:
+  idiosyncratic  — specific to this asset
+  market_wide    — the whole market moved
+  regime_change  — a persistent shift in volatility level
+  data_artifact  — a data quality problem, not a market event
+  inconclusive   — the evidence does not support a call
+
+INCONCLUSIVE IS A CORRECT ANSWER. Do not select a hypothesis you cannot
+support from the evidence. Concluding "inconclusive" with three tool calls
+is better than a confident wrong answer with six.
+
+Do not cite any number that does not appear in EVIDENCE.
+
+Return JSON: {"action": "call_tool"|"conclude", "tool": ..., "args": {...},
+              "working_hypothesis": ..., "working_confidence": ...,
+              "reasoning": ...}
+working_confidence is one of low, medium, high. On "conclude", omit tool
+and args.

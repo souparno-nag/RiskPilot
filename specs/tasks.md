@@ -319,13 +319,17 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⭐ This test asserts the contract between dispatch and tools. An earlier draft left three tools unreachable because the payload omitted `panel`, and two more with nothing to compare against. It catches that whole class before any of it costs you debugging time.
 
 ### T5.3 Real LLM + prompt
-- [~] `prompts/investigator.txt` per Design §12.0
-- [ ] **`inconclusive` explicitly stated as a correct answer** — without this the model always manufactures a confident hypothesis to fill the schema
-- [ ] 60s per-investigation timeout
-- [ ] `eval/investigator_log.jsonl` instrumentation **from the first run**
+- [x] `prompts/investigator.txt` per Design §12.0
+- [x] **`inconclusive` explicitly stated as a correct answer** — without this the model always manufactures a confident hypothesis to fill the schema
+- [x] 60s per-investigation timeout
+- [x] `eval/investigator_log.jsonl` instrumentation **from the first run**
 - [ ] Manual smoke test on Mar 2020 (expect `market_wide`) and a single-stock gap (expect `idiosyncratic`)
 
 **Done when:** two escalated tickers in one run produce visibly different evidence chains. That divergence is the proof the loop does real work.
+
+> Built: `riskpilot/prompts/investigator.txt` (design §12.0 text, plus an as_of/benchmark/peers context block and the argument conventions), loaded by `render_prompt`. Timeout: `deadline` in state, plus the wrapper stops waiting at it, with evidence kept (`terminated_by="error"`). Log: `adapters/investigation_log.py`, written by the `investigate` wrapper on every path. 12 new tests, all with a fake LLM. Smoke script: `eval/investigator_smoke.py` (dry run by default, `--live` calls the model). Design §9.1, §12.0 and §17 updated.
+> Smoke dates, checked by dry run: 2020-03-20 with `--max-investigations 2` dispatches NVDA and JPM (≤ 12 calls). 2018-11-16 dispatches only NVDA (≤ 6 calls): the day after its Nov 15, 2018 earnings, −20.8% log return (z −5.97), SPY +0.3%, peers AMD/INTC/AVGO −0.6% on average, volume 3.2× its 20-day average.
+> Blocked: the two live smoke runs need the user's go-ahead (free OpenRouter model, keep calls few). The user runs them: `.venv/bin/python eval/investigator_smoke.py --as-of 2020-03-20 --max-investigations 2 --live`, then `... --as-of 2018-11-16 --live`.
 
 > ⚠️ Turn logging on now. Every investigator metric in the eval is reconstructed from this file; retrofitting means re-running everything.
 

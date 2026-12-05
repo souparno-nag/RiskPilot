@@ -379,3 +379,172 @@ def test_label_efficiency_does_not_mutate_evidence():
     labelled = label_efficiency([call, call], [("a", "low"), ("b", "low")])
     assert [c.changed_hypothesis for c in labelled] == [True, None]
     assert call.changed_hypothesis is None
+
+
+# --------------------------------------------------------------------------
+# Prompt (T5.3, prompts/investigator.txt)
+# --------------------------------------------------------------------------
+
+
+def snapshot_stub():
+    return type("Snap", (), {"as_of": AS_OF})()
+
+
+def test_prompt_comes_from_the_file_and_fills_every_placeholder(cfg, payload):
+    from riskpilot.graph.subgraph import PROMPT_PATH, render_prompt
+
+    state = {**payload, "snapshot": snapshot_stub()}
+    prompt = render_prompt(state, max_iterations=6)
+
+    assert PROMPT_PATH.name == "investigator.txt" and PROMPT_PATH.exists()
+    for name in ("ticker", "as_of", "benchmark", "peers", "trigger", "evidence", "tools",
+                 "iteration", "max", "remaining"):  # fmt: skip
+        assert "{" + name + "}" in PROMPT_PATH.read_text()
+        assert "{" + name + "}" not in prompt
+    assert "investigating why AAPL was flagged" in prompt
+    assert "Run date (as_of): 2020-03-20" in prompt
+    assert "Benchmark: SPY. Configured peers of AAPL: MSFT." in prompt
+    assert "Iteration 0 of 6. 6 calls remain." in prompt
+    assert all(f"- {name}(" in prompt for name in diagnostics.TOOLS)
+    assert '{"action": "call_tool"|"conclude"' in prompt  # literal JSON braces survive
+
+
+def test_prompt_states_inconclusive_is_a_correct_answer(payload):
+    from riskpilot.graph.subgraph import HYPOTHESES, render_prompt
+
+    prompt = render_prompt(payload, max_iterations=6)
+    assert "INCONCLUSIVE IS A CORRECT ANSWER" in prompt
+    assert "Do not cite any number that does not appear in EVIDENCE" in prompt
+    assert all(f"  {h}" in prompt for h in HYPOTHESES)
+
+
+def test_prompt_does_not_expand_placeholders_inside_evidence(payload):
+    from riskpilot.graph.subgraph import render_prompt
+
+    sneaky = ToolCall("recompute_vol", {"ticker": "{ticker}"}, "summary with {remaining}", {}, None, "bad_args")
+    prompt = render_prompt({**payload, "evidence": [sneaky]}, max_iterations=6)
+    assert '{"ticker": "{ticker}"}' in prompt and "summary with {remaining}" in prompt
+
+
+def test_trigger_is_summarized_without_breach_dates(payload):
+    from riskpilot.graph.subgraph import format_trigger
+    from riskpilot.models import AnomalyRecord
+
+    record = AnomalyRecord("AAPL", dt.date(2020, 3, 16), "zscore", "return", -0.129, -4.8, "high", "both")
+    bt = payload["backtest"]["AAPL"]
+    text = format_trigger(
+        {"path": "b", "anomaly": record, "backtest": bt, "corroborated": True,
+         "iforest_score": -0.72, "iforest_threshold": -0.71}  # fmt: skip
+    )
+    assert "path (b)" in text and "2020-03-16: return = -0.1290" in text
+    assert "-0.720 vs extreme cutoff -0.710" in text
+    assert f"{bt.n_breaches} breaches vs {bt.expected_breaches:.1f} expected" in text
+    assert "corroborates the anomaly: yes" in text
+    assert not any(str(d) in text for d in bt.breach_dates)
+
+
+# --------------------------------------------------------------------------
+# Timeout (T5.3, investigator.timeout_seconds) and the investigate wrapper
+# --------------------------------------------------------------------------
+
+
+def with_timeout(cfg, seconds):
+    inv = dataclasses.replace(cfg.thresholds.investigator, timeout_seconds=seconds)
+    return dataclasses.replace(cfg, thresholds=dataclasses.replace(cfg.thresholds, investigator=inv))
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_no_llm_call_starts_after_the_deadline(cfg, payload, spy_tools):
+    """Each call 'takes' 25 s of a 60 s budget: the 4th never starts; evidence is kept."""
+    from riskpilot.graph.nodes import investigate
+
+    clock = FakeClock()
+
+    class SlowLLM(ScriptedLLM):
+        def call(self, prompt, *, stage, errors=None):
+            clock.now += 25
+            return super().call(prompt, stage=stage, errors=errors)
+
+    llm = SlowLLM(then=distinct_call)
+    investigator = build_investigator(cfg, llm, clock=clock)
+    out = investigate(payload, cfg, investigator, clock=clock)
+
+    (result,) = out["investigations"]
+    assert set(out) == {"investigations"}
+    assert len(llm.prompts) == 3  # at t = 0, 25, 50; at 75 the budget is spent
+    assert result.terminated_by == "error"
+    assert "timed out" in result.reasoning and "60s" in result.reasoning
+    assert len(result.evidence_chain) == 3 and len(spy_tools) == 3  # evidence kept
+    assert result.n_iterations == 3
+
+
+def test_hung_llm_call_is_abandoned_at_the_timeout(cfg, payload):
+    """A call that never returns: the wrapper stops waiting and keeps what it had."""
+    import threading
+    import time
+
+    from riskpilot.graph.nodes import investigate
+
+    release = threading.Event()
+
+    class HangingLLM(ScriptedLLM):
+        def call(self, prompt, *, stage, errors=None):
+            if len(self.prompts) == 1:  # the second turn hangs
+                self.prompts.append(prompt)
+                release.wait(10)
+                return None
+            return super().call(prompt, stage=stage, errors=errors)
+
+    short = with_timeout(cfg, 1)
+    llm = HangingLLM(distinct_call(0))
+    try:
+        started = time.monotonic()
+        out = investigate(payload, short, build_investigator(short, llm))
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    (result,) = out["investigations"]
+    assert elapsed < 3
+    assert result.terminated_by == "error" and "timed out" in result.reasoning
+    assert [c.tool for c in result.evidence_chain] == ["recompute_vol"]
+    assert result.model == MODEL
+
+
+def test_investigate_logs_every_result(cfg, payload, tmp_path):
+    from riskpilot.adapters.investigation_log import InvestigationLog
+    from riskpilot.graph.nodes import investigate
+
+    log = InvestigationLog(tmp_path / "investigator_log.jsonl")
+    llm = ScriptedLLM(
+        tool("recompute_vol", {"ticker": "AAPL", "date": "2020-03-18"}, "idiosyncratic", "low"),
+        tool("compare_to_benchmark", {"ticker": "AAPL", "date": "2020-03-18"}, "market_wide", "medium"),
+        conclude("market_wide", "medium"),
+    )
+    investigate({**payload, "snapshot": snapshot_stub()}, cfg, build_investigator(cfg, llm), log=log)
+    # A failed investigation is logged too.
+    broken = ScriptedLLM()  # raises on its first call: script exhausted
+    investigate(payload, cfg, build_investigator(cfg, broken), log=log)
+
+    first, second = [json.loads(line) for line in log.path.read_text().splitlines()]
+    assert first["ticker"] == "AAPL" and first["as_of"] == "2020-03-20"
+    assert (first["hypothesis"], first["confidence"], first["terminated_by"]) == (
+        "market_wide", "medium", "concluded",
+    )  # fmt: skip
+    assert first["n_iterations"] == 2 and first["model"] == MODEL
+    assert first["trigger"] == payload["trigger"] and first["priority"] == "medium"
+    assert [c["tool"] for c in first["evidence_chain"]] == ["recompute_vol", "compare_to_benchmark"]
+    assert [c["changed_hypothesis"] for c in first["evidence_chain"]] == [True, False]
+    assert first["evidence_chain"][0]["result_values"]["vol_20d"] > 0
+    assert first["hypothesis_trace"] == [
+        ["idiosyncratic", "low"], ["market_wide", "medium"], ["market_wide", "medium"],
+    ]  # fmt: skip
+    assert first["elapsed_s"] >= 0 and first["logged_at"]
+    assert second["terminated_by"] == "error" and "unavailable" in second["reasoning"]
