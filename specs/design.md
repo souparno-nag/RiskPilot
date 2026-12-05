@@ -1765,7 +1765,7 @@ def select_escalations(state: RiskPilotState) -> dict:      # a NODE
 def escalation_router(state: RiskPilotState, cfg):          # an EDGE
     escalated = state.get("escalations") or []
     if not escalated:
-        return END              # T6.1: "write_commentary"
+        return "write_commentary"   # nothing to investigate (T6.1)
     return [Send("investigate", investigation_payload(e, state, cfg))
             for e in escalated]
 
@@ -1832,12 +1832,12 @@ reducer, so N parallel branches merge cleanly.
 
 **Wiring (T5.2).** `build_graph(cfg, *, fetch, llm=None)`. With an `llm`
 (an `LLMClient`, or a fake in tests) the edge after `select_escalations` is
-`escalation_router`, with `investigate → END`. Until the writer exists
-(T6.1), both that edge and the no-escalation branch end the run. With
-`llm=None`, the default, the graph ends after `select_escalations` with
-`escalations` written and no investigations. So the dashboard and
-`python -m riskpilot.graph.build` make no paid calls until T5.3 connects a
-real model.
+`escalation_router`. Since T6.1 both `investigate` and the no-escalation
+branch go to `write_commentary`, then END until the reviewer (T6.3) follows
+it. Every `Send` branch finishes in the same step, so the writer runs once,
+after all of them. With `llm=None`, the default, the graph ends after
+`select_escalations` with `escalations` written and no investigations. So
+the dashboard and `python -m riskpilot.graph.build` make no paid calls.
 
 #### Prompt (`prompts/investigator.txt`)
 
@@ -2050,6 +2050,44 @@ ESCALATED: {escalated_tickers}
 
 Return JSON only, matching this schema: {...}
 ```
+
+**As built (T6.1).** `prompts/commentary.txt` extends the skeleton with the
+rules the guardrail enforces (§10.5): nothing from outside DATA (no events,
+news, policy, company names); EXPLANATORY language and hypothesis words only
+for a ticker under `INVESTIGATED:`, and only for its own hypothesis;
+RELATIONAL language elsewhere, with data on both sides; directions from the
+sign of `change`; no arithmetic of the writer's own. Each investigated
+ticker's section must state the hypothesis and confidence, say
+"inconclusive" when it is, mark a finding provisional when `terminated_by`
+isn't `concluded`, and quote at least one figure from the evidence.
+
+*DATA* (`commentary.writer_data`) is one JSON object: `as_of`, `portfolio`
+(VaRs, parametric VaR and divergence, volatility, diversification benefit,
+mean and pairwise correlations, `change`) and `per_asset` (weight, VaRs,
+vols, latest return, kurtosis, observations, `change`, the backtest, the top
+`top_anomalies_per_asset` anomalies, `escalated`). An investigated ticker
+also has `investigation`: `hypothesis`, `confidence`, `terminated_by`, and
+the evidence as each tool's `args` and `result` (its `result_values`; an
+error call carries `error` and `message` instead).
+**The Investigator's `reasoning` is never sent**, nor are the tools'
+`result_summary` strings. The reasoning is the model's own prose and can
+carry outside knowledge: both T5.3 live runs named COVID-19, which no tool
+returned. Lists longer than 10 items (breach dates) keep the last 10.
+Figures are written the way the commentary should quote them: fractions as
+percentages to two decimals ("2.08%"; changes and returns signed), counts as
+integers, correlations, ratios, scores and p-values to four significant
+digits. All are within the guardrail's tolerance of the true values.
+
+*Reply.* Usable means a JSON object with a non-empty `portfolio_summary`
+and a non-empty `per_asset` string for every holding (other keys are
+dropped, with a note in `errors`), and each investigated ticker's section
+states its hypothesis as check 4 reads it (`guardrail.stated_hypotheses`), or
+"inconclusive". An unusable reply is retried once, with its problems
+appended to the prompt. After that, a structurally valid draft is kept with
+the problem in `errors` (the reviewer and guardrail still see it). Without
+one the node returns `draft=None` and the run renders metrics without
+commentary (§17). An adapter failure isn't retried again: the adapter
+already retried it (§12.1). Citation of the evidence is check 4's job.
 
 ### 12.3 Reviewer — Disagree-or-Commit (`agents/reviewer.py`)
 
@@ -2327,6 +2365,10 @@ flattering one.
 | `test_guardrail_tolerates_rounding` | "42%" against 0.4213 → verified |
 | `test_guardrail_tolerance_small_magnitude` | "2.1%" against VaR 0.0208 → verified; "2.9%" → rejected. Pins hybrid tolerance at small values, where relative-only and absolute-only diverge sharply |
 | `test_guardrail_allows_snapshot_relational` | "div. benefit fell as correlations rose" with no investigation → verified (Category A) |
+| `test_writer_gets_findings_not_reasoning` | An investigated ticker's DATA entry has hypothesis, confidence, terminated_by and evidence only; the live run's COVID-19 reasoning appears nowhere in the writer prompt |
+| `test_data_figures_pass_the_guardrail` | Every DATA figure quoted as written verifies against the guardrail (formats are within tolerance) |
+| `test_escalated_ticker_must_state_its_hypothesis` | A section that omits or contradicts its investigation's hypothesis is retried once, then kept and flagged in `errors` |
+| `test_writer_runs_once_after_all_investigations` | With 3 parallel investigations the writer runs once, last, and sees all three |
 | `test_guardrail_portfolio_paragraph_can_pass` | A full portfolio-level paragraph with relational language passes with zero investigations — regression guard against the structural always-fail defect |
 | **Escalation** | |
 | `test_escalation_iforest_extreme_path` | An `iforest_only` record at the 0.3rd percentile escalates despite `severity="low"` |
