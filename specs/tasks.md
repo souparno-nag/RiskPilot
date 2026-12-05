@@ -356,7 +356,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] Escalated tickers must state the hypothesis and cite the evidence chain
 
 ### T6.2 Guardrail checks 4–5
-- [ ] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)
+- [~] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)
 - [ ] Check 5: evidence-chain citation verification
 - [ ] Tests: `test_guardrail_catches_external_causal`, `test_guardrail_allows_investigated_causal`, `test_guardrail_catches_contradicting_causal`, `test_guardrail_catches_uncited_evidence`, `test_guardrail_allows_snapshot_relational`, `test_guardrail_portfolio_paragraph_can_pass` ⭐
 
