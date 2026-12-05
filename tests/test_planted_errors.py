@@ -85,19 +85,22 @@ def test_scoring(base, data, nvda):
     p = next(p for p in plants if p.kind == "fabricated_number")  # AAPL
     fixed = {"AAPL": "AAPL's 95% VaR is 2.04%."}
     assert planted.score(p, v("disagree", fixed)) == {
-        "verdict": "disagree", "caught": True, "fixed": True, "flagged_elsewhere": False}  # fmt: skip
+        "verdict": "disagree", "reviewed": True, "caught": True, "fixed": True,
+        "flagged_elsewhere": False}  # fmt: skip
     kept = {"AAPL": f"AAPL's 95% VaR is {p.needle}."}  # revised, error still there
     assert planted.score(p, v("disagree", kept))["fixed"] is False
     assert planted.score(p, v("disagree", {"MSFT": "x"}))["flagged_elsewhere"] is True
     assert planted.score(p, v("affirm"))["caught"] is False
-    assert planted.score(p, None) == {"verdict": None, "caught": False, "fixed": False, "flagged_elsewhere": False}
+    assert planted.score(p, None) == {"verdict": None, "reviewed": False}  # the call failed
 
     omitted = next(p for p in plants if p.kind == "omitted_finding")  # NVDA
     assert planted.score(omitted, v("commit", observation="NVDA's investigation found it market-wide."))["caught"]
     assert planted.score(omitted, v("commit", observation="AAPL's kurtosis is 4.4."))["caught"] is False
     assert planted.score(omitted, v("disagree", {"NVDA": "..."}))["fixed"] is True
 
-    assert planted.score(None, v("disagree", {"MSFT": "x"})) == {"verdict": "disagree", "false_alarm": True}
+    assert planted.score(None, v("disagree", {"MSFT": "x"})) == {
+        "verdict": "disagree", "reviewed": True, "false_alarm": True}  # fmt: skip
+    assert planted.score(None, None) == {"verdict": None, "reviewed": False}
     assert planted.score(None, v("affirm"))["false_alarm"] is False
 
 
@@ -108,3 +111,30 @@ def test_load_base(tmp_path):
     base = planted.load_base(dt.date(2020, 3, 20), log)
     assert (base.portfolio_summary, base.per_asset, base.model) == ("P.", {"AAPL": "A."}, "m")
     assert planted.load_base(dt.date(2021, 1, 4), log) is None
+
+
+def test_summary_leaves_failed_calls_out(base, data, nvda):
+    """Live run 6678ca9c: 5 reviewed and fixed, then the daily limit (HTTP 429)
+    failed the other 7. The rates are 5/5, not 5/10, and no control counts as clean."""
+    plants, _ = planted.build_plants(reviewer.draft_sections(base), data, {"NVDA": nvda})
+    fix = {p.kind: v("disagree", {p.section: "fixed text"}) for p in plants[:5]}
+    results = [(p.kind, p, planted.score(p, fix.get(p.kind))) for p in plants]
+    results += [("control_1", None, planted.score(None, None)), ("control_2", None, planted.score(None, None))]
+    lines = planted.summarize(results)
+    assert lines[0].startswith("## catch rate 5/5, fixed 5/5 of the planted errors reviewed")
+    assert "guardrail-visible kinds 5/5, guardrail-invisible 0/0" in lines[0]
+    assert lines[1] == "   false alarms on clean drafts 0/0"
+    assert lines[2] == (
+        "   NOT REVIEWED (call failed, left out of the rates): uninvestigated_causal, contradicted_hypothesis, "
+        "uncited_evidence, wrong_status, omitted_finding, control_1, control_2"
+    )
+
+
+def test_resume_command(base, data, nvda):
+    plants, _ = planted.build_plants(reviewer.draft_sections(base), data, {"NVDA": nvda})
+    remaining = [(p, None) for p in plants[5:]] + [(None, None), (None, None)]
+    assert planted.resume_command(dt.date(2020, 3, 20), remaining) == (
+        ".venv/bin/python eval/planted_errors.py --as-of 2020-03-20 --live --controls 2 "
+        "--kinds uninvestigated_causal,contradicted_hypothesis,uncited_evidence,wrong_status,omitted_finding"
+    )
+    assert planted.resume_command(dt.date(2020, 3, 20), [(None, None)]).endswith("--controls 1 --kinds none")

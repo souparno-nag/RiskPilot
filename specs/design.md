@@ -2252,7 +2252,11 @@ gone from the revision. A `disagree` on a control is a false alarm. The
 guardrail runs on every planted draft as the oracle: it must flag the first
 eight kinds and miss the last two, which test the reviewer beyond the
 guardrail. A dry run, the default, makes no call. `--live` makes one
-reviewer call per case and logs each with `source="planted"`.
+reviewer call per case and logs each with `source="planted"`. A case whose
+call fails is *not reviewed*. It is left out of every rate and listed
+apart, never counted as a miss or as a clean control. The run stops at the
+first failed call, since a daily limit or an outage fails the rest too, and
+prints the `--kinds`/`--controls` command that resumes the remaining cases.
 
 ## 13. Dashboard (`app/dashboard.py`)
 

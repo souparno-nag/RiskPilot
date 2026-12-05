@@ -238,11 +238,14 @@ def planted_draft(base: CommentaryDraft, plant: Plant) -> CommentaryDraft:
 
 
 def score(plant: Plant | None, review: ReviewVerdict | None) -> dict:
-    """caught / fixed for a plant; false_alarm for a control (``plant`` None)."""
+    """caught / fixed for a plant; false_alarm for a control (``plant`` None).
+    A failed call (``review`` None) is ``reviewed: False`` and nothing else."""
     verdict = review.verdict if review else None
     revised = (review.revised_sections or {}) if review else {}
+    if review is None:  # the call failed: no evidence either way, left out of every rate
+        return {"verdict": None, "reviewed": False}
     if plant is None:
-        return {"verdict": verdict, "false_alarm": verdict == "disagree"}
+        return {"verdict": verdict, "reviewed": True, "false_alarm": verdict == "disagree"}
     caught = verdict == "disagree" and plant.section in revised
     if plant.kind == "omitted_finding" and verdict == "commit":
         caught = plant.section in (review.added_observation or "")
@@ -252,10 +255,40 @@ def score(plant: Plant | None, review: ReviewVerdict | None) -> dict:
         fixed = caught and plant.needle.lower() not in revised.get(plant.section, "").lower()
     return {
         "verdict": verdict,
+        "reviewed": True,
         "caught": caught,
         "fixed": fixed,
         "flagged_elsewhere": verdict == "disagree" and not caught,
     }
+
+
+def summarize(results: list[tuple[str, Plant | None, dict]]) -> list[str]:
+    """The headline lines. Rates count reviewed cases only; cases whose call
+    failed are listed apart, never as misses or as clean controls."""
+    planted = [(n, p, s) for n, p, s in results if p is not None and s["reviewed"]]
+    controls = [(n, p, s) for n, p, s in results if p is None and s["reviewed"]]
+    unreviewed = [n for n, _, s in results if not s["reviewed"]]
+
+    def rate(rows, key):
+        return f"{sum(s[key] for _, _, s in rows)}/{len(rows)}"
+
+    visible = [r for r in planted if r[1].guardrail_visible]
+    invisible = [r for r in planted if not r[1].guardrail_visible]
+    lines = [
+        f"## catch rate {rate(planted, 'caught')}, fixed {rate(planted, 'fixed')} of the planted errors reviewed"
+        f"  (guardrail-visible kinds {rate(visible, 'caught')}, guardrail-invisible {rate(invisible, 'caught')})",
+        f"   false alarms on clean drafts {rate(controls, 'false_alarm')}",
+    ]
+    if unreviewed:
+        lines.append(f"   NOT REVIEWED (call failed, left out of the rates): {', '.join(unreviewed)}")
+    return lines
+
+
+def resume_command(as_of: dt.date, remaining: list[tuple[Plant | None, CommentaryDraft]]) -> str:
+    kinds = [p.kind for p, _ in remaining if p is not None]
+    controls = sum(p is None for p, _ in remaining)
+    cmd = f".venv/bin/python eval/planted_errors.py --as-of {as_of} --live --controls {controls}"
+    return cmd + (f" --kinds {','.join(kinds)}" if kinds else " --kinds none")
 
 
 # --------------------------------------------------------------------------
@@ -325,7 +358,7 @@ def main(argv: list[str] | None = None) -> int:
 
     plants, skipped = build_plants(reviewer.draft_sections(base), data, invs)
     if args.kinds:
-        wanted = set(args.kinds.split(","))
+        wanted = set(args.kinds.split(","))  # "none": controls only
         plants = [p for p in plants if p.kind in wanted]
     cases = [(p, planted_draft(base, p)) for p in plants] + [(None, base)] * args.controls
 
@@ -363,28 +396,32 @@ def main(argv: list[str] | None = None) -> int:
         )  # fmt: skip
         s = score(p, review)
         name = p.kind if p else f"control_{i - len(plants) + 1}"
-        results.append((name, p, s, review))
+        results.append((name, p, s))
         log(as_of=args.as_of, draft=d, review=review, draft_guardrail=draft_report, final_guardrail=final_report,
             source="planted", extra={"run_id": run_id, "case": name, "planted_section": p.section if p else None,
                                      "guardrail_flags_plant": oracle.get(name), **s, "errors": errors})  # fmt: skip
-        status = ("false alarm" if s["false_alarm"] else "ok") if p is None else (
-            "FIXED" if s["fixed"] else "caught" if s["caught"] else "missed")
+        if not s["reviewed"]:
+            status = "NOT REVIEWED"
+        elif p is None:
+            status = "false alarm" if s["false_alarm"] else "ok"
+        else:
+            status = "FIXED" if s["fixed"] else "caught" if s["caught"] else "missed"
         print(f"  {name:24} {s['verdict'] or 'no review':9} {status}")
         if review and review.reasoning:
             print(f"  {'':24} {review.reasoning[:160]}")
         for e in errors:
             print(f"  {'':24} ERROR {e}")
+        if review is None:
+            # The adapter already retried; a daily limit or an outage fails every
+            # later call too, so stop rather than spend requests on it.
+            remaining = [(p, d)] + cases[i + 1 :]  # this case too: it got no review
+            print(f"\nStopped after a failed call: {len(remaining)} case(s) still to review. To resume:")
+            print(f"  {resume_command(args.as_of, remaining)}")
+            break
 
-    planted = [r for r in results if r[1] is not None]
-    controls = [r for r in results if r[1] is None]
-    caught = sum(r[2]["caught"] for r in planted)
-    fixed = sum(r[2]["fixed"] for r in planted)
-    visible = [r for r in planted if r[1].guardrail_visible]
-    invisible = [r for r in planted if not r[1].guardrail_visible]
-    print(f"\n## catch rate {caught}/{len(planted)}, fixed {fixed}/{len(planted)}"
-          f"  (guardrail-visible kinds {sum(r[2]['caught'] for r in visible)}/{len(visible)},"
-          f" guardrail-invisible {sum(r[2]['caught'] for r in invisible)}/{len(invisible)})")
-    print(f"   false alarms on clean drafts {sum(r[2]['false_alarm'] for r in controls)}/{len(controls)}")
+    print()
+    for line in summarize(results):
+        print(line)
     print(f"   guardrail oracle flagged {sum(oracle.values())}/{len(oracle)} plants")
     print(f"\nusage: {usage_by_stage(client.records)}")
     print(f"logged to eval/reviewer_log.jsonl (source=planted, run_id={run_id})")
