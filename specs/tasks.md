@@ -101,7 +101,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 2 — Deterministic risk core
 
 ### T2.1 Single-asset risk
-- [ ] `core/risk.py`: historical VaR (95/99), rolling vol (20/60d annualized), excess kurtosis
+- [~] `core/risk.py`: historical VaR (95/99), rolling vol (20/60d annualized), excess kurtosis
 - [ ] `AssetRisk.change`: signed change of each metric vs `direction_lag_days` earlier (ground truth for direction claims)
 - [ ] **Portfolio tickers only** — context tickers are never in the snapshot
 - [ ] Tests: `test_var_known_series`, `test_var_sign`, `test_snapshot_change_matches_recompute`
