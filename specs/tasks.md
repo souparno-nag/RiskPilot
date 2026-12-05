@@ -245,7 +245,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ## ⇄ T4.1, T4.2, T4.3 are independent
 
 ### T4.1 Diagnostic tools ⭐
-- [ ] `core/diagnostics.py` — all 8 tools per Design §12.0
+- [~] `core/diagnostics.py` — all 8 tools per Design §12.0
 - [ ] Correct dependencies: `panel` for `check_volume_profile`/`decompose_drawdown`/`check_data_integrity`; `backtest` for `check_breach_clustering`; context tickers for `compare_to_benchmark`/`check_peer_correlation`
 - [ ] Every tool returns `ToolCall` with both `result_summary` (LLM-readable) and `result_values` (machine-checkable)
 - [ ] Structured errors into `result_values` — **never raise**
