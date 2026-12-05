@@ -512,12 +512,17 @@ one tool per turn, or declares the investigation complete.
 |---|---|
 | `compare_to_benchmark(ticker, date)` | Idiosyncratic or market-wide? Was benchmark vol elevated the same day? |
 | `check_peer_correlation(ticker, window)` | Did correlation to sector peers break down, or did they move together? |
-| `recompute_vol(ticker, windows)` | Does the spike survive at other window lengths, or is it a 20-day artifact? |
+| `recompute_vol(ticker, date)` | Does the spike survive at other window lengths (10/20/60 days), or is it a 20-day artifact? |
 | `check_volume_profile(ticker, date)` | Volume confirmation, or a thin-liquidity print? |
-| `find_historical_analogs(ticker, pattern)` | When did this pattern occur before in this series, and what followed? |
+| `find_historical_analogs(ticker, date, window)` | When did this pattern (the `window` days to `date`) occur before in this series, and what followed? |
 | `decompose_drawdown(ticker, window)` | Single-day shock or slow grind? |
 | `check_breach_clustering(ticker)` | Isolated VaR breach or part of a cluster? |
 | `check_data_integrity(ticker, date)` | Gaps, zero-volume days, or repeated prices around the flagged date? |
+
+The signatures show what the LLM supplies: only `ticker`, `date` and
+`window`. The data each tool reads (prices, volume, returns, backtest,
+peers, benchmark) comes from the investigation's state, never from the LLM
+(design §12.0).
 
 **Output — `InvestigationResult`:**
 - `hypothesis`: one of `idiosyncratic`, `market_wide`, `regime_change`,

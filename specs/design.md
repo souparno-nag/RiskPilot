@@ -1359,63 +1359,139 @@ in state. Each answers exactly one question and returns a `ToolCall` with both
 a human/LLM-readable `result_summary` and a machine-checkable `result_values`
 dict — the latter is what the guardrail verifies citations against.
 
+Every signature is split by the `*`. Before it are the **LLM arguments**,
+drawn only from `ticker`, `date` (YYYY-MM-DD) and `window` (trading days,
+5–250). The Investigator chooses these, `ToolCall.args` records them as sent,
+and the no-repeat signature is built from them. After it, keyword-only, is
+the **context**: `panel`, `returns`, `backtest`, `peers`, `benchmark`. These
+come from `InvestigationState`, which the `Send` payload seeds, and never
+from the LLM.
+
 ```python
-# All tools take an explicit InvestigationState slice — no globals, no I/O.
-# Note which need `panel` (prices/volume) vs `returns`; the earlier draft
-# passed only `returns`, which left three tools unable to run.
+def compare_to_benchmark(ticker, date, *, returns, benchmark) -> ToolCall
+    # 20-day vol of each on the date; benchmark_elevated compares the
+    # benchmark's vol with its baseline (see below)
+    # → {"ticker_vol", "benchmark_vol", "ratio", "benchmark_baseline_vol",
+    #    "benchmark_elevated": bool, "ticker_return", "benchmark_return"}
 
-def compare_to_benchmark(ticker, date, returns, benchmark) -> ToolCall
-    # needs: returns[ticker], returns[benchmark]   (benchmark is a CONTEXT
-    #        ticker — fetched by the two-tier universe, §7.1)
-    # → {"ticker_vol": .., "benchmark_vol": .., "ratio": ..,
-    #    "benchmark_elevated": bool}
+def check_peer_correlation(ticker, window, *, returns, peers) -> ToolCall
+    # mean correlation with each available peer over the last `window` rows,
+    # vs the BASELINE_DAYS rows before them; breakdown = delta ≤ -0.3
+    # → {"corr_current", "corr_baseline", "delta", "breakdown": bool,
+    #    "peers_used": [..], "peers_missing": [..],
+    #    "corr_current_by_peer": [..], "corr_baseline_by_peer": [..]}
+    # peers == []            → error no_peer_group
+    #                          "no peer group configured for {ticker}"
+    # no peer has data       → error peer_data_unavailable
+    #                          "peer data unavailable for {ticker}: ..."
+    # some peers missing     → runs on the rest, lists them in peers_missing
 
-def check_peer_correlation(ticker, window, returns, peers) -> ToolCall
-    # needs: returns[ticker], returns[peers]  (peers are CONTEXT tickers)
-    # → {"corr_current": .., "corr_baseline": .., "delta": ..,
-    #    "breakdown": bool, "peers_used": [..]}
-    # peers == [] → returns error "no peer group configured for {ticker}"
+def recompute_vol(ticker, date, *, returns) -> ToolCall
+    # windows fixed at 10/20/60 (the result keys name them); each vs its
+    # own baseline. vol_20d/vol_60d use AssetRisk's definition, so at as_of
+    # they equal the snapshot's figures
+    # → {"vol_10d", "vol_20d", "vol_60d", "baseline_{10,20,60}d",
+    #    "ratio_{10,20,60}d", "survives_all": bool}  (elevated at every window)
 
-def recompute_vol(ticker, windows, returns) -> ToolCall
-    # → {"vol_10d": .., "vol_20d": .., "vol_60d": .., "survives_all": bool}
-
-def check_volume_profile(ticker, date, panel) -> ToolCall
+def check_volume_profile(ticker, date, *, panel) -> ToolCall
     # needs: panel.volume[ticker]   ← REQUIRES the volume column
-    # → {"volume": .., "avg_20d": .., "ratio": .., "confirmed": bool}
+    # volume on the date vs the mean of the 20 sessions before it
+    # → {"volume", "avg_20d", "ratio", "confirmed": bool}  (ratio ≥ 1.5)
 
-def find_historical_analogs(ticker, pattern, returns, n=3) -> ToolCall
-    # → {"analog_dates": [..], "subsequent_20d_vol": [..], "mean_outcome": ..}
+def find_historical_analogs(ticker, date, window, *, returns) -> ToolCall
+    # pattern = the `window`-day stretch ending on `date` (definition below)
+    # → {"pattern_return", "pattern_vol", "analog_dates": [..],
+    #    "analog_distance": [..], "analog_return": [..], "analog_vol": [..],
+    #    "subsequent_20d_vol": [..], "mean_outcome", "mean_persistence"}
 
-def decompose_drawdown(ticker, window, panel) -> ToolCall
+def decompose_drawdown(ticker, window, *, panel) -> ToolCall
     # needs: panel.adj_close[ticker]   ← price levels, not returns
-    # → {"max_dd": .., "worst_single_day": .., "shape": "shock"|"grind"}
+    # the largest peak-to-trough drawdown in the last `window` rows; the
+    # worst day's share of its log decline decides the shape
+    # → {"max_dd", "peak_date", "trough_date", "duration_days",
+    #    "worst_single_day" (signed simple return), "worst_day_date",
+    #    "worst_day_share", "shape": "shock"|"grind"|"none"}
+    # share ≥ 0.5 → "shock"; "none" when every close is a new high
 
-def check_breach_clustering(ticker, backtest) -> ToolCall
-    # needs: backtest[ticker]   ← threaded into InvestigationState
-    # → {"breach_dates": [..], "max_consecutive": .., "clustered": bool}
+def check_breach_clustering(ticker, *, backtest, returns) -> ToolCall
+    # needs: backtest[ticker].breach_dates  ← threaded into InvestigationState;
+    #        returns[ticker] only as the test-day calendar for runs
+    # → {"n_breaches", "expected_breaches", "n_days", "breach_dates": [..],
+    #    "max_consecutive", "breaches_last_20d", "p_value_ind",
+    #    "clustered": bool}  (= Christoffersen rejects independence)
 
-def check_data_integrity(ticker, date, panel) -> ToolCall
-    # needs: panel.adj_close AND panel.volume
-    # → {"gaps": .., "zero_volume_days": .., "repeated_prices": ..,
-    #    "suspect": bool}
+def check_data_integrity(ticker, date, *, panel) -> ToolCall
+    # needs: panel.adj_close AND panel.volume, ±10 sessions around the date
+    # → {"gaps", "zero_volume_days", "repeated_prices", "gap_dates",
+    #    "zero_volume_dates", "repeated_price_dates", "suspect": bool}
+    # suspect = any gap, any zero-volume day, or ≥ 2 repeated closes
 ```
 
-**Dependency summary** — what each tool needs from state:
+**Dependency summary.** These are the context arguments each tool takes from
+state:
 
 | Needs | Tools |
 |---|---|
-| `returns` only | `compare_to_benchmark`, `check_peer_correlation`, `recompute_vol`, `find_historical_analogs` |
+| `returns` only | `recompute_vol`, `find_historical_analogs` |
+| `returns` + context tickers | `compare_to_benchmark` (`benchmark`), `check_peer_correlation` (`peers`) |
 | `panel` (prices/volume) | `check_volume_profile`, `decompose_drawdown`, `check_data_integrity` |
-| `backtest` | `check_breach_clustering` |
-| Context tickers | `compare_to_benchmark` (benchmark), `check_peer_correlation` (peers) |
+| `backtest` (+ `returns` as calendar) | `check_breach_clustering` |
 
-The last row is why the fetch covers a two-tier universe (§ requirements 4.1):
-these tools need series for tickers the user never selected, and `core/` may
-not perform I/O to get them.
+Context tickers are why the fetch covers a two-tier universe (§ requirements
+4.1). These tools need series for tickers the user never selected, and
+`core/` may not perform I/O to get them.
 
-Each returns a structured error into `result_values` on failure rather than
-raising — a tool failure is evidence too ("peer data unavailable", "data
-integrity check couldn't run"), and must not kill the investigation.
+**Dispatch.** `TOOLS` maps each name to a `ToolSpec(fn, llm_args, context,
+description)`, read off the signature. `call_tool(name, args, state)` is what
+`tool_node` calls (T5.1). It checks `args` against `llm_args`: an unknown
+tool, a missing argument, or an unexpected one is an error result. A key that
+names context (say `"returns"`) counts as unexpected, so the LLM can't
+substitute its own data. `call_tool` then injects each context key from
+`state`. `description` (the docstring's first paragraph) feeds `TOOL_SCHEMA`.
+
+**Shared conventions.**
+- *Dates* resolve to the last row on or before them, so a weekend snaps to
+  Friday, and the resolved date is returned as `date`. A date before the data,
+  or more than 4 calendar days past the last row, is `bad_args`.
+  Returns-based tools resolve against the ticker's valid returns. Panel-based
+  tools resolve against the panel's calendar, so a day the ticker missed shows
+  up as a gap instead of being skipped. A window without a date ends on the
+  last row (`as_of`).
+- *Baseline / "elevated".* A rolling vol is elevated when it is at least 1.5×
+  the median of the same rolling vol over the 250 rows *before the window
+  starts*. The spike under investigation is never part of its own baseline.
+- *Thresholds* (1.5× elevated, −0.3 correlation breakdown, 1.5× volume, 0.5
+  shock share, ±10-session integrity scan, ≥2 repeated closes) are constants in
+  `core/diagnostics.py`, not config. They label results, they don't gate the
+  pipeline, and every flag ships with the raw figures behind it.
+
+**What "pattern" means in `find_historical_analogs`.** The pattern is the
+ticker's `window`-day path ending on `date`, reduced to two features: the
+cumulative log return over those days, and the log of their annualized
+realized vol. Together these say how far the price went and how violently.
+Each feature is standardized by its mean and std over the ticker's history up
+to `date`. A candidate is any earlier `window`-day stretch whose 20-day
+aftermath ends before the pattern's window starts, so every outcome was
+already known on `date` and no row after `date` is read. The 3 candidates
+nearest in Euclidean distance are taken greedily, skipping any whose window
+overlaps one already chosen. Each analog's outcome is the annualized vol of
+the 20 sessions after it. `mean_outcome` averages these, and
+`mean_persistence` averages outcome ÷ the analog's own window vol: near 1
+means the vol persisted (regime-like), well below 1 means it faded
+(shock-like). Fewer than 3 non-overlapping candidates returns those found,
+with a note. None is `insufficient_data`.
+
+**Errors.** Each tool returns a structured error rather than raising. A tool
+failure is evidence too ("peer data unavailable", "data integrity check
+couldn't run") and must not kill the investigation. An error `ToolCall` has
+`error` set to a code and `result_values == {"error": code, "message": ...}`.
+The codes are `bad_args`, `unknown_tool`, `context_unavailable` (state lacks
+what the tool needs, which is a dispatch bug), `data_unavailable` (carrying
+the fetch's reason from `panel.unavailable` where the tool has the panel),
+`no_peer_group`, `peer_data_unavailable`, `insufficient_data`, and
+`internal_error` for anything unexpected. `result_values` holds only JSON
+values (floats, ints, bools, ISO date strings, lists), so it goes to
+`investigator_log.jsonl` as is.
 
 #### The loop
 
@@ -1453,7 +1529,9 @@ def tool_node(state: InvestigationState) -> dict:
             result_values={}, changed_hypothesis=None, error="repeat_call")],
             "iteration": state["iteration"] + 1}
 
-    call = DISPATCH[state["pending_tool"]](**state["pending_args"])
+    # call_tool checks the LLM's args and injects panel/returns/backtest/
+    # peers/benchmark from state; it never raises.
+    call = call_tool(state["pending_tool"], state["pending_args"], state)
     # changed_hypothesis stays None here: the LLM hasn't seen this result
     # yet, so whether it changes the hypothesis isn't known until next turn.
     return {"evidence": [call],

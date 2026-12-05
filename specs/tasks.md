@@ -245,13 +245,15 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ## ⇄ T4.1, T4.2, T4.3 are independent
 
 ### T4.1 Diagnostic tools ⭐
-- [~] `core/diagnostics.py` — all 8 tools per Design §12.0
-- [ ] Correct dependencies: `panel` for `check_volume_profile`/`decompose_drawdown`/`check_data_integrity`; `backtest` for `check_breach_clustering`; context tickers for `compare_to_benchmark`/`check_peer_correlation`
-- [ ] Every tool returns `ToolCall` with both `result_summary` (LLM-readable) and `result_values` (machine-checkable)
-- [ ] Structured errors into `result_values` — **never raise**
-- [ ] Empty peer list → explicit "no peer group configured"
-- [ ] Tests: `test_each_tool_returns_toolcall`, `test_tool_error_does_not_raise`
+- [x] `core/diagnostics.py` — all 8 tools per Design §12.0
+- [x] Correct dependencies: `panel` for `check_volume_profile`/`decompose_drawdown`/`check_data_integrity`; `backtest` for `check_breach_clustering`; context tickers for `compare_to_benchmark`/`check_peer_correlation`
+- [x] Every tool returns `ToolCall` with both `result_summary` (LLM-readable) and `result_values` (machine-checkable)
+- [x] Structured errors into `result_values` — **never raise**
+- [x] Empty peer list → explicit "no peer group configured"
+- [x] Tests: `test_each_tool_returns_toolcall`, `test_tool_error_does_not_raise`
   > Note from T1.2: extend `test_missing_context_ticker_does_not_fail_run` so a peer missing from the panel (absent column + `panel.unavailable` entry) yields a "peer data unavailable" error result.
+  > Done in T4.1: XOM with CVX/COP missing gives `peer_data_unavailable`; AAPL with GOOGL missing runs on MSFT and lists GOOGL in `peers_missing`.
+  > Note: each tool's arguments are split. The LLM supplies only `ticker`/`date`/`window`; `panel`/`returns`/`backtest`/`peers`/`benchmark` are keyword-only context that `call_tool(name, args, state)` injects from state (T5.1's `tool_node` calls it). `recompute_vol` takes `date` (windows fixed at 10/20/60), `find_historical_analogs` takes `date, window` (pattern defined in design §12.0), and `check_breach_clustering` reads the new `BacktestResult.breach_dates`, using `returns` as its calendar.
 
 **Done when:** all 8 run against a real fetched panel and return well-formed results.
 

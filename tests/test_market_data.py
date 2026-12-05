@@ -10,6 +10,8 @@ import pytest
 
 from riskpilot.adapters import market_data as md
 from riskpilot.adapters.config_loader import load_config
+from riskpilot.core.diagnostics import call_tool
+from riskpilot.core.returns import compute_returns
 from riskpilot.graph.routers import data_quality_router
 
 TZ = dt.timezone.utc
@@ -143,9 +145,9 @@ def test_panel_carries_volume(cfg, tmp_path):
 
 
 def test_missing_context_ticker_does_not_fail_run(cfg, tmp_path):
-    panel = fetch(cfg, tmp_path, FakeDownloader(missing={"GOOGL", "XLE"}))
+    panel = fetch(cfg, tmp_path, FakeDownloader(missing={"GOOGL", "XLE", "CVX", "COP"}))
 
-    assert set(panel.unavailable) == {"GOOGL", "XLE"}
+    assert set(panel.unavailable) == {"GOOGL", "XLE", "CVX", "COP"}
     assert "no data" in panel.unavailable["GOOGL"]
     assert "GOOGL" not in panel.adj_close.columns
     assert "XLE" not in panel.volume.columns
@@ -153,6 +155,28 @@ def test_missing_context_ticker_does_not_fail_run(cfg, tmp_path):
     assert "GOOGL" in panel.context_tickers
     # Holdings are untouched.
     assert set(panel.portfolio_tickers) <= set(panel.adj_close.columns)
+
+    # The tool half (T4.1): a missing peer is an error result, never an exception.
+    returns = compute_returns(panel, cfg.thresholds.min_observations).returns
+    peer_map = cfg.thresholds.investigator.peer_map
+    state = {"returns": returns, "panel": panel, "benchmark": "SPY"}
+
+    xom = call_tool("check_peer_correlation", {"ticker": "XOM", "window": 20},
+                    {**state, "peers": peer_map["XOM"]})  # CVX and COP both missing
+    assert xom.error == "peer_data_unavailable"
+    assert xom.result_values["message"] == "peer data unavailable for XOM: CVX, COP"
+
+    aapl = call_tool("check_peer_correlation", {"ticker": "AAPL", "window": 20},
+                     {**state, "peers": peer_map["AAPL"]})  # MSFT present, GOOGL missing
+    assert aapl.error is None
+    assert aapl.result_values["peers_used"] == ["MSFT"]
+    assert aapl.result_values["peers_missing"] == ["GOOGL"]
+
+    integrity = call_tool("check_data_integrity", {"ticker": "GOOGL", "date": "2026-11-20"},
+                          {**state, "peers": []})
+    assert integrity.error == "data_unavailable"
+    assert "GOOGL" in integrity.result_values["message"]
+    assert "no data" in integrity.result_values["message"]  # the fetch's reason is carried
 
 
 def test_as_of_truncates_future_rows(cfg, tmp_path):
