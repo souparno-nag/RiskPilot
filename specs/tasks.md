@@ -399,7 +399,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Blocked: waiting for the user's go-ahead for the live harness: `.venv/bin/python eval/planted_errors.py --as-of 2020-03-20 --live` = 12 reviewer calls (10 planted + 2 controls), up to 24 if every reply is malformed and retried.
 
 ### T6.4 Self-correction cycle
-- [ ] Guardrail failure → back to writer with the specific failed claims
+- [~] Guardrail failure → back to writer with the specific failed claims
 - [ ] Max 2 retries, then render flagged
 - [ ] Test: `test_self_correction_max_retries`
 
