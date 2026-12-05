@@ -110,6 +110,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Tests: `test_var_known_series`, `test_var_sign`, `test_snapshot_change_matches_recompute`
   > In `tests/test_risk.py`, plus supporting tests for the lookback window, the lagged change window, holdings-only output, gaps, vol and kurtosis.
 
+> Done-when checked 2026-12-05: `test_var_known_series` matches the hand-computed percentiles (0.09 / 0.098). Also run offline on the cached real live panel (755 price rows → 754 returns): each holding uses exactly 504 observations, and `var_95` equals `-np.percentile` of the last 504 returns (e.g. NVDA 0.0447, AAPL 0.0269).
+
 **Done when:** VaR on a hand-built series equals the manually computed percentile.
 
 ### T2.2 Minimal dashboard (early feedback)

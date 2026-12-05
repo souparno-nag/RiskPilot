@@ -17,9 +17,10 @@ same commit, or ask. Never let the two silently disagree.
 
 ## Current state
 
-As of 2026-11-29, Phase 0 (T0.1 repo skeleton, T0.2 config loader) and
-Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns) are done,
-and the next task is T2.1 (`core/risk.py`). `tasks.md` is authoritative: if this
+As of 2026-12-05, Phase 0 (T0.1 repo skeleton, T0.2 config loader),
+Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns) and T2.1
+(`core/risk.py`, single-asset risk) are done, and the next task is T2.2
+(minimal dashboard). `tasks.md` is authoritative: if this
 line disagrees with it, trust `tasks.md` and fix this line.
 
 What's in place and expected by later tasks:
@@ -40,6 +41,14 @@ What's in place and expected by later tasks:
 - **Returns:** `riskpilot.core.returns.compute_returns(panel, min_obs)`
   gives log returns for the full universe plus an updated panel; a short or
   missing holding raises `InsufficientHistoryError` (design §10.1).
+- **Unfinished trading day:** `fetch_panel` drops rows after
+  `last_complete_session(now)` (16:00 New York), so a live run before the
+  close ends on the previous session while `panel.as_of` stays today.
+- **Risk:** `riskpilot.core.risk.compute_asset_risks(returns,
+  portfolio_tickers, lookback_days=..., direction_lag_days=...)` gives
+  holdings-only `AssetRisk`s computed on the last `lookback_days` rows. The
+  warm-up rows are only read by the lagged `change` window (design §10.2).
+  T2.3's portfolio math must use the same lookback slice.
 - **`llm.model` is `null`.** The OpenRouter model hasn't been chosen. Ask the
   user before the LLM adapter task needs it.
 
