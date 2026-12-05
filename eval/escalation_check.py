@@ -100,7 +100,10 @@ def describe(e) -> str:
             f"{a.observed_on} {a.metric} {a.agreement} {a.severity} score={a.score:+.3f}"
         )
     if "iforest_threshold" in e.trigger:
-        parts.append(f"(0.5% cutoff {e.trigger['iforest_threshold']:+.3f})")
+        parts.append(
+            f"(forest score {e.trigger['iforest_score']:+.3f}, "
+            f"0.5% cutoff {e.trigger['iforest_threshold']:+.3f})"
+        )
     if bt is not None:
         parts.append(
             f"| backtest {bt.status} {bt.n_breaches}/{bt.expected_breaches:.1f}"
@@ -123,7 +126,7 @@ def report(cfg, as_of: dt.date) -> None:
         iforest_percentile=esc_cfg.iforest_escalation_percentile,
         breach_excess_multiple=esc_cfg.breach_excess_multiple,
     )
-    out = select_escalations(state, cfg)
+    out = select_escalations({**state, "merged_anomalies": merged}, cfg)
     recent = [r for r in merged if r.observed_on >= recent_since]
 
     print(f"## as_of {as_of}")

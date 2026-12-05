@@ -315,6 +315,15 @@ def test_recency_cutoff_counts_trading_days():
         esc.recency_cutoff(days, 0)
 
 
+def test_select_escalations_requires_merged_anomalies(cfg):
+    # Missing key = wiring bug. Treating it as empty silently escalated on
+    # backtests only (seen in eval/escalation_check.py after T3.3).
+    state = node_state([], {t: bt(t) for t in cfg.portfolio_tickers})
+    del state["merged_anomalies"]
+    with pytest.raises(KeyError, match="merged_anomalies"):
+        select_escalations(state, cfg)
+
+
 def test_nothing_eligible_writes_empty_lists(cfg):
     out = select_escalations(node_state([], {t: bt(t) for t in cfg.portfolio_tickers}), cfg)
     assert out == {"escalations": [], "escalated_tickers": []}

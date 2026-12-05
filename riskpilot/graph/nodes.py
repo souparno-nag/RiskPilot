@@ -224,8 +224,12 @@ def select_escalations(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
     calendar.
     """
     esc = cfg.thresholds.escalation
+    if "merged_anomalies" not in state:
+        # A missing key is a wiring bug, not "no anomalies": treating it as
+        # empty silently drops paths (a) and (b) and escalates on backtests only.
+        raise KeyError("select_escalations needs state['merged_anomalies'] (merge node output)")
     ranked = escalation.select_escalations(
-        state.get("merged_anomalies") or [],
+        state["merged_anomalies"],
         state.get("backtest") or {},
         state.get("iforest_scores"),
         cfg.portfolio_tickers,
