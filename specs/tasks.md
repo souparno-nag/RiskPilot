@@ -190,7 +190,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 3 — Graph assembly
 
 ### T3.1 State and deterministic routers
-- [ ] `graph/state.py`: `RiskPilotState` + `InvestigationState`
+- [~] `graph/state.py`: `RiskPilotState` + `InvestigationState`
 - [ ] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
 - [ ] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers; `"abort"` if a holding is still missing after the refetch)
 - [ ] Test: `test_missing_portfolio_ticker_aborts_run`
