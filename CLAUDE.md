@@ -32,7 +32,8 @@ HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
 LLM), T5.2 (`Send` fan-out) and T5.3 (real LLM + prompt, three live smoke
 runs by the user) are done, so Phase 5 is complete. In Phase 6, T6.2 (guardrail
 checks 4–5) is done; T6.1 (commentary writer, one live smoke run by the
-user) is done too. Next is T6.3 (reviewer). `tasks.md`
+user) is done too. T6.3 (reviewer) is built and tested with a fake LLM and
+waits on the user's live planted-error run. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
@@ -92,8 +93,10 @@ What's in place and expected by later tasks:
   With an `llm`, `escalation_router` sends one `Send("investigate",
   investigation_payload(...))` per escalation. `investigate` (in `nodes.py`)
   wraps the subgraph and returns only `investigations`. Both it and the
-  no-escalation branch go to `write_commentary` (once per run), then END
-  until T6.3 adds the reviewer. With `llm=None` (the dashboard and headless
+  no-escalation branch go to `write_commentary` (once per run), then
+  `review_commentary` → `guardrail_check` (on the final text) → END until
+  T6.4 adds the retry edge. Pass `review_log=ReviewLog()` in real runs.
+  With `llm=None` (the dashboard and headless
   run, for now) the graph ends after `select_escalations`. The merge node writes `merged_anomalies`
   (the `anomalies` reducer stays raw). Headless:
   `python -m riskpilot.graph.build [--as-of DATE]`. In tests, pass a fake
@@ -143,6 +146,13 @@ What's in place and expected by later tasks:
   §12.2). Tests: `ScriptedLLM` in `tests/test_commentary.py`; `TickerLLM`
   answers `stage="commentary"` too. `eval/commentary_smoke.py --as-of DATE`
   is a free dry run reusing logged investigations; `--live` makes the call.
+- **Reviewer:** `riskpilot.agents.reviewer.review_draft(llm, data, draft,
+  errors=...)` returns a `ReviewVerdict` (affirm + inconclusive after two
+  malformed replies) or `None` on a failed call; `final_sections(draft,
+  review)` is the text that renders and that the guardrail checks.
+  `adapters/review_log.py` writes `eval/reviewer_log.jsonl`.
+  `eval/planted_errors.py --as-of DATE` is the planted-error harness (dry
+  run by default; `--live` calls the reviewer once per case).
 - **Model and key live in `.env`** (gitignored): `OPENROUTER_API_KEY` and
   `OPENROUTER_MODEL`, which overrides `llm.model` (still `null` in config).
   Never print the key. Every real API call still needs the user's go-ahead.

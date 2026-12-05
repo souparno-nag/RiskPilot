@@ -546,7 +546,10 @@ class RiskPilotState(TypedDict, total=False):
     # LLM stage
     draft: Optional[CommentaryDraft]
     review: Optional[ReviewVerdict]
-    guardrail: Optional[GuardrailReport]
+    final_commentary: Optional[dict[str, str]]  # what renders: the draft
+                                      # with the reviewer's revisions or
+                                      # added observation (§12.3, T6.3)
+    guardrail: Optional[GuardrailReport]  # checks final_commentary
     correction_attempts: int          # self-correction loop guard, max 2
 
     # diagnostics
@@ -1846,9 +1849,11 @@ reducer, so N parallel branches merge cleanly.
 **Wiring (T5.2).** `build_graph(cfg, *, fetch, llm=None)`. With an `llm`
 (an `LLMClient`, or a fake in tests) the edge after `select_escalations` is
 `escalation_router`. Since T6.1 both `investigate` and the no-escalation
-branch go to `write_commentary`, then END until the reviewer (T6.3) follows
-it. Every `Send` branch finishes in the same step, so the writer runs once,
-after all of them. With `llm=None`, the default, the graph ends after
+branch go to `write_commentary`. Since T6.3 the run continues
+`write_commentary → review_commentary → guardrail_check → END`; T6.4 adds
+the edge from a failed check back to the writer. Every `Send` branch
+finishes in the same step, so the writer runs once, after all of them.
+`build_graph`/`run` take `review_log=` (a `ReviewLog` in real runs). With `llm=None`, the default, the graph ends after
 `select_escalations` with `escalations` written and no investigations. So
 the dashboard and `python -m riskpilot.graph.build` make no paid calls.
 
@@ -2164,6 +2169,62 @@ and a hash of the draft. This is what makes the base-rate and correlation
 analysis possible after the fact. Without logging from day one you will have to
 re-run everything to produce the numbers.
 
+**As built (T6.3).**
+- *Prompt* (`prompts/reviewer.txt`): the text above, plus the rules the draft
+  had to follow. A causal claim is allowed for an INVESTIGATED ticker
+  stating its own hypothesis, which is why the INVESTIGATED line is there.
+  It receives the writer's DATA block (`commentary.writer_data`, same
+  formats, no Investigator reasoning) and the draft shown flat, section name
+  → text (`portfolio_summary`, then each holding). That way the
+  `revised_sections` keys are exactly those names.
+- *Validation* (`reviewer.parse_verdict`): as listed above. Also malformed:
+  a verdict other than the three, and a revised section with empty text.
+  Fields a verdict doesn't use are dropped. The retry appends the problems
+  to the prompt. The second failure gives `affirm` with
+  `inconclusive=True` and the problems in `reasoning` and `errors`. A failed
+  call (the adapter already retried) is not retried again: `review` is
+  `None` and the draft renders unchanged.
+- *Final text* (`reviewer.final_sections`): a `commit` observation becomes its
+  own `added_observation` section after the draft's, so it is checked and
+  rendered as the reviewer's, not merged into a writer section.
+- *Nodes.* `review_commentary` writes `review`. `guardrail_check` writes
+  `final_commentary` and `guardrail`, the report on the final text. With no
+  draft both are no-ops.
+- *Log* (`adapters/review_log.py`). One line per review, written by
+  `guardrail_check`. It carries `as_of`, `source` (`"graph"`, or `"planted"`
+  from the harness), the verdict, `inconclusive`, reasoning, revised
+  sections, observation, model, `draft_hash` (SHA-256 of the sections), and
+  two guardrail summaries:
+  - `draft_guardrail`, on the writer's draft. The reviewer can't change it,
+    so it is the independent signal the reviewer/guardrail correlation
+    (§14.3) needs.
+  - `final_guardrail`, on the text that renders.
+
+**Planted-error harness (`eval/planted_errors.py`, T6.3).** It starts from a
+real draft that passes the guardrail: the latest live draft for the date in
+`eval/commentary_smoke.jsonl`. Each case plants one error in one section,
+using that date's DATA:
+- fabricated VaR;
+- fabricated breach count;
+- another holding's VaR;
+- "rose" → "fell";
+- an outside cause (the Fed);
+- "driven by" for an uninvestigated ticker;
+- a swapped hypothesis;
+- a fabricated evidence figure;
+- a wrong backtest status;
+- a deleted finding.
+
+The kinds start at different holdings, so the plants spread over the
+sections. Clean copies are reviewed as controls. *Caught* means a
+`disagree` that revises the planted section (for the deleted finding, a
+`commit` naming the ticker also counts). *Fixed* means the planted text is
+gone from the revision. A `disagree` on a control is a false alarm. The
+guardrail runs on every planted draft as the oracle: it must flag the first
+eight kinds and miss the last two, which test the reviewer beyond the
+guardrail. A dry run, the default, makes no call. `--live` makes one
+reviewer call per case and logs each with `source="planted"`.
+
 ## 13. Dashboard (`app/dashboard.py`)
 
 ```
@@ -2383,6 +2444,10 @@ flattering one.
 | `test_data_figures_pass_the_guardrail` | Every DATA figure quoted as written verifies against the guardrail (formats are within tolerance) |
 | `test_escalated_ticker_must_state_its_hypothesis` | A section that omits or contradicts its investigation's hypothesis is retried once, then kept and flagged in `errors` |
 | `test_writer_runs_once_after_all_investigations` | With 3 parallel investigations the writer runs once, last, and sees all three |
+| `test_malformed_reply_retried_once` | Each malformed shape (bad verdict, disagree without or with unknown `revised_sections` keys, commit without observation, non-JSON) is retried once with its problem named; a second failure → `affirm` + `inconclusive` |
+| `test_guardrail_checks_the_final_text` | A reviewer revision that fabricates a figure, or an observation with an outside cause, fails the guardrail though the draft passed; a reviewer fix of a bad draft passes |
+| `test_reviewer_log` | One `reviewer_log.jsonl` line per review, with `draft_hash` and the guardrail on both draft and final text |
+| `test_every_kind_plants_one_error` | Each planted kind changes one section, and the guardrail flags exactly the kinds marked visible |
 | `test_guardrail_portfolio_paragraph_can_pass` | A full portfolio-level paragraph with relational language passes with zero investigations — regression guard against the structural always-fail defect |
 | **Escalation** | |
 | `test_escalation_iforest_extreme_path` | An `iforest_only` record at the 0.3rd percentile escalates despite `severity="low"` |

@@ -391,7 +391,12 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Validation: disagree needs non-empty `revised_sections` keyed by `portfolio_summary` or a drafted ticker, commit needs `added_observation`; retry once, then `affirm` + `inconclusive`
 - [x] Final text = draft with revised sections swapped in (or observation appended); the guardrail checks this final text, not the draft
 - [x] `eval/reviewer_log.jsonl` from the first run
-- [ ] Planted-error harness: inject known errors, measure catch rate
+- [~] Planted-error harness: inject known errors, measure catch rate
+  > Harness built: `eval/planted_errors.py` (10 error kinds + clean controls), 5 offline tests in `tests/test_planted_errors.py`. The catch rate needs the live run.
+
+> Built: `agents/reviewer.py` + `prompts/reviewer.txt`; nodes `review_commentary` and `guardrail_check` (the guardrail on the final text; T6.4 adds the retry edge); state key `final_commentary`; `adapters/review_log.py` → `eval/reviewer_log.jsonl`, with the guardrail on both the draft and the final text. 20 tests in `tests/test_reviewer.py` + 2 in `tests/test_fanout.py`, all with a fake LLM; 360 pass. Design §4, §9, §12.3 and §15 updated.
+> Dry run, 2020-03-20, base = live writer draft 1 (passes the guardrail). All 10 kinds plant, spread over the 5 holdings: AAPL 1, MSFT 2, XOM 2, JPM 3, NVDA 2. The guardrail flags the 8 visible kinds and misses `wrong_status` and `omitted_finding`, as designed.
+> Blocked: waiting for the user's go-ahead for the live harness: `.venv/bin/python eval/planted_errors.py --as-of 2020-03-20 --live` = 12 reviewer calls (10 planted + 2 controls), up to 24 if every reply is malformed and retried.
 
 ### T6.4 Self-correction cycle
 - [ ] Guardrail failure → back to writer with the specific failed claims
