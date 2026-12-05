@@ -27,9 +27,8 @@ which waits for the eval set (T7.2). T3.2 (escalation) and T3.3 (main graph
 wiring, dashboard Run invoking the graph) are done, so Phase 3 is complete.
 Phase 4 is done: T4.1 (diagnostic tools, confirmed on real data by the
 user's `eval/diagnostics_check.py` runs), T4.2 (OpenRouter adapter, mocked
-HTTP) and T4.3 (guardrail checks 1–3). The first real LLM call
-(`eval/llm_smoke.py`) still waits on the user's key, model choice and
-approval. Next is Phase 5 (T5.1). `tasks.md`
+HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
+(guardrail checks 1–3). Next is Phase 5 (T5.1). `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 

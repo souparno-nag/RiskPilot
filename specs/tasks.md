@@ -270,7 +270,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
   > Note: `CallRecord` per call goes to the `riskpilot.llm` logger, `client.records` and `eval/llm_calls.jsonl` (via `from_config`); `usage_by_stage` sums per stage. No prompts or keys are logged.
 
 > All tests use a fake transport (`tests/test_llm.py`, 27 tests, with a guard that fails any real HTTP request).
-> Blocked: the first real call (`.venv/bin/python eval/llm_smoke.py --model <id>`) waits on the user: an `OPENROUTER_API_KEY` in `.env`, a model choice for `llm.model`, and approval to spend one tiny request. Nothing in T4.2's checklist depends on it, but run it before T5/T6 rely on the adapter.
+> Done: the user's first real call (`eval/llm_smoke.py`, model `nvidia/nemotron-3-ultra-550b-a55b:free` from `OPENROUTER_MODEL` in `.env`) succeeded on 1 attempt: JSON mode returned the requested object, parsed cleanly, 37 prompt / 98 completion tokens, 6.3 s.
 
 ### T4.3 Guardrail checks 1–3
 - [x] `core/guardrail.py`: numeric verification with **hybrid tolerance** `max(0.01 × truth, 0.0005)`
