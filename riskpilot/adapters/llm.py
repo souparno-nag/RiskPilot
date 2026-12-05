@@ -19,9 +19,12 @@ other 4xx (bad key, no credits, a request the model rejects) fails at once:
 repeating it can't help. A missing model or API key fails before any
 request.
 
-**API key.** ``OPENROUTER_API_KEY`` from the environment, else from the
-repo's ``.env``. It is sent only in the ``Authorization`` header and never
-logged or put in an error message.
+**API key and model.** ``OPENROUTER_API_KEY`` from the environment, else
+from the repo's ``.env``. It is sent only in the ``Authorization`` header and
+never logged or put in an error message. The model is ``OPENROUTER_MODEL``
+(environment, else ``.env``) when set, else ``llm.model`` from
+config/thresholds.yaml, so it can be swapped without touching code or the
+committed config.
 
 **Output.** ``content`` is the message text. ``parsed`` is that text read as
 a JSON object, after stripping a Markdown code fence if the model added
@@ -62,6 +65,7 @@ __all__ = [
     "LLMClient",
     "LLMResponse",
     "load_api_key",
+    "load_model",
     "usage_by_stage",
 ]
 
@@ -69,6 +73,7 @@ logger = logging.getLogger("riskpilot.llm")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 API_KEY_VAR = "OPENROUTER_API_KEY"
+MODEL_VAR = "OPENROUTER_MODEL"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 DEFAULT_LOG_PATH = REPO_ROOT / "eval" / "llm_calls.jsonl"
@@ -115,12 +120,22 @@ class _Terminal(Exception):
     """A failure that repeating can't fix."""
 
 
+def _setting(name: str, env_file: Path | str | None) -> str | None:
+    """``name`` from the environment, else from ``env_file``; blank is unset."""
+    value = os.environ.get(name, "").strip()
+    if not value and env_file is not None and Path(env_file).is_file():
+        value = (dotenv_values(env_file).get(name) or "").strip()
+    return value or None
+
+
 def load_api_key(env_file: Path | str | None = DEFAULT_ENV_FILE) -> str | None:
     """``OPENROUTER_API_KEY`` from the environment, else from ``env_file``."""
-    key = os.environ.get(API_KEY_VAR, "").strip()
-    if not key and env_file is not None and Path(env_file).is_file():
-        key = (dotenv_values(env_file).get(API_KEY_VAR) or "").strip()
-    return key or None
+    return _setting(API_KEY_VAR, env_file)
+
+
+def load_model(cfg: RiskPilotConfig, env_file: Path | str | None = DEFAULT_ENV_FILE) -> str | None:
+    """``OPENROUTER_MODEL`` (environment, else ``env_file``), else ``llm.model``."""
+    return _setting(MODEL_VAR, env_file) or cfg.thresholds.llm.model
 
 
 def usage_by_stage(records: Sequence[CallRecord]) -> dict[str, dict[str, Any]]:
@@ -178,7 +193,7 @@ class LLMClient:
     ) -> LLMClient:
         llm = cfg.thresholds.llm
         return cls(
-            model=llm.model,
+            model=load_model(cfg, env_file),
             api_key=load_api_key(env_file),
             temperature=llm.temperature,
             max_attempts=llm.max_retries,
@@ -204,7 +219,7 @@ class LLMClient:
         attempts = 0
         try:
             if not self.model:
-                raise _Terminal("llm.model is not set in config/thresholds.yaml")
+                raise _Terminal(f"no model: set {MODEL_VAR} in .env or llm.model in config")
             if not self.api_key:
                 raise _Terminal(f"{API_KEY_VAR} is not set (put it in .env)")
             messages = (

@@ -1788,10 +1788,12 @@ body:    {"model": <configurable>, "messages": [...],
   (graceful degradation, §7 of requirements).
 - Never let an LLM exception propagate out of the node.
 
-**Interface (T4.2).** `LLMClient.from_config(cfg)` takes `llm.model`,
-`llm.temperature`, and `llm.max_retries` (read as the total number of
-attempts: 3). It reads `OPENROUTER_API_KEY` from the environment, else from
-`.env`. `client.call(prompt, *, stage, errors)` takes one user-message string
+**Interface (T4.2).** `LLMClient.from_config(cfg)` takes `llm.temperature`
+and `llm.max_retries` (read as the total number of attempts: 3). It reads
+`OPENROUTER_API_KEY` from the environment, else from `.env`. The model is
+`OPENROUTER_MODEL` from the environment or `.env` when set, else
+`llm.model`, so the model can be swapped without touching code or the
+committed config. `client.call(prompt, *, stage, errors)` takes one user-message string
 or a list of `{"role", "content"}` messages. It returns an `LLMResponse`:
 
 - `content`: the message text.
@@ -2279,7 +2281,8 @@ cache:
                                  # as_of; also used by data_quality_router
 
 llm:
-  model: null                    # set at build time (OpenRouter model string)
+  model: null                    # OpenRouter model string; OPENROUTER_MODEL
+                                 # in the environment or .env overrides it
   temperature: 0.2
   max_retries: 3
 ```

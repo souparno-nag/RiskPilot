@@ -9,7 +9,7 @@ import requests
 
 from riskpilot.adapters import llm as llm_mod
 from riskpilot.adapters.config_loader import load_config
-from riskpilot.adapters.llm import OPENROUTER_URL, LLMClient, load_api_key, usage_by_stage
+from riskpilot.adapters.llm import OPENROUTER_URL, LLMClient, load_api_key, load_model, usage_by_stage
 
 KEY = "sk-or-test-not-a-real-key"
 MODEL = "vendor/some-model"
@@ -30,6 +30,7 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr(requests.Session, "request", boom)
     monkeypatch.delenv(llm_mod.API_KEY_VAR, raising=False)
+    monkeypatch.delenv(llm_mod.MODEL_VAR, raising=False)
     yield attempts
     assert attempts == [], f"real HTTP request attempted: {attempts}"
 
@@ -149,6 +150,21 @@ def test_from_config_takes_model_temperature_attempts_and_key(tmp_path):
     assert c.max_attempts == cfg.thresholds.llm.max_retries == 3
     assert c.api_key == KEY
     assert KEY not in repr(c)
+
+
+def test_model_from_env_file_overrides_config(tmp_path, monkeypatch):
+    cfg = load_config(benchmark_probe=lambda t: True)
+    env = tmp_path / ".env"
+    env.write_text(f"{llm_mod.API_KEY_VAR}={KEY}\n{llm_mod.MODEL_VAR}=vendor/from-dotenv\n")
+    assert LLMClient.from_config(cfg, env_file=env, log_path=None).model == "vendor/from-dotenv"
+
+    monkeypatch.setenv(llm_mod.MODEL_VAR, "vendor/from-environment")
+    assert load_model(cfg, env) == "vendor/from-environment"
+    monkeypatch.delenv(llm_mod.MODEL_VAR)
+
+    # Blank or absent: fall back to llm.model.
+    env.write_text(f"{llm_mod.MODEL_VAR}=\n")
+    assert load_model(cfg, env) == cfg.thresholds.llm.model
 
 
 def test_api_key_environment_beats_env_file(tmp_path, monkeypatch):
@@ -282,7 +298,7 @@ def test_error_in_200_body_follows_its_code():
 
 
 def test_missing_model_or_key_fails_before_any_request():
-    for kw, needle in [({"model": None}, "llm.model is not set"), ({"api_key": None}, "OPENROUTER_API_KEY")]:
+    for kw, needle in [({"model": None}, "no model"), ({"api_key": None}, "OPENROUTER_API_KEY")]:
         post = FakePost()
         c, _ = client(post, **kw)
         errors = []

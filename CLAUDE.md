@@ -108,8 +108,9 @@ What's in place and expected by later tasks:
   (`content`, `parsed` JSON object or `None`, `model`, tokens, latency) or
   `None` after appending to `errors`. It never raises. In tests, pass `post=`
   a fake and `sleep=` a no-op (see `tests/test_llm.py`); never real HTTP.
-- **`llm.model` is `null`.** The OpenRouter model hasn't been chosen. Ask the
-  user before anything needs a real call.
+- **Model and key live in `.env`** (gitignored): `OPENROUTER_API_KEY` and
+  `OPENROUTER_MODEL`, which overrides `llm.model` (still `null` in config).
+  Never print the key. Every real API call still needs the user's go-ahead.
 
 ## Environment
 

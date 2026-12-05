@@ -1,10 +1,10 @@
 """One real OpenRouter call through the adapter (Design §12.1, tasks T4.2).
 
 Costs one tiny request. Needs OPENROUTER_API_KEY in .env and a model:
-``llm.model`` in config/thresholds.yaml, or ``--model`` to try one without
-editing the config.
+OPENROUTER_MODEL in .env, ``llm.model`` in config/thresholds.yaml, or
+``--model`` to try one without editing either.
 
-    .venv/bin/python eval/llm_smoke.py --model <openrouter/model-id>
+    .venv/bin/python eval/llm_smoke.py [--model <openrouter/model-id>]
 
 Prints the reply, the model OpenRouter routed to, tokens and latency. The
 call is also appended to eval/llm_calls.jsonl like every other call.
@@ -27,7 +27,7 @@ PROMPT = 'Reply with this JSON object and nothing else: {"ok": true, "service": 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--model", help="OpenRouter model id; defaults to llm.model in config")
+    parser.add_argument("--model", help="OpenRouter model id; overrides OPENROUTER_MODEL / llm.model")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
 

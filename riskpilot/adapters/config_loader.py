@@ -83,7 +83,7 @@ class CacheConfig:
 
 @dataclass(frozen=True)
 class LLMConfig:
-    model: str | None  # set at build time
+    model: str | None  # None: OPENROUTER_MODEL in .env supplies it (adapters/llm.py)
     temperature: float
     max_retries: int
 

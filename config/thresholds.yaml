@@ -53,6 +53,7 @@ cache:
                                  # as_of; also used by data_quality_router
 
 llm:
-  model: null                    # set at build time (OpenRouter model string)
+  model: null                    # OpenRouter model string; OPENROUTER_MODEL
+                                 # in the environment or .env overrides it
   temperature: 0.2
   max_retries: 3
