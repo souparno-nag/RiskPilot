@@ -1,0 +1,222 @@
+"""Main graph assembly (Design §4), deterministic stages only (T3.3).
+
+    START → fetch_data ─data_quality_router─┬─ proceed → compute_risk
+                 ▲                           ├─ refetch → refetch ─┐ (once)
+                 └───────────────────────────┼─────────────────────┘
+                                             └─ abort → abort_run → END
+    compute_risk → backtest_var ─anomaly_method_router─┬─ zscore
+                                                       └─ zscore ∥ iforest
+    → merge_anomalies → select_escalations ─escalation_router→ END
+
+The investigator subgraph and the LLM stages come later. Until then
+`escalation_router` ends the run after ``select_escalations``, escalated or
+not.
+
+Headless run (real data through yfinance and the parquet cache)::
+
+    python -m riskpilot.graph.build                    # live: as_of from config, else today
+    python -m riskpilot.graph.build --as-of 2020-03-20
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import logging
+from collections import Counter
+from functools import partial
+
+import pandas as pd
+from langgraph.graph import END, START, StateGraph
+
+from riskpilot.adapters.config_loader import RiskPilotConfig, load_config
+from riskpilot.core import risk
+from riskpilot.graph import nodes
+from riskpilot.graph.routers import (
+    anomaly_method_router,
+    data_quality_router,
+    escalation_router,
+)
+from riskpilot.graph.state import RiskPilotState
+
+__all__ = ["build_graph", "initial_state", "run", "format_result", "main"]
+
+_DATA_QUALITY_PATHS = {"refetch": "refetch", "proceed": "compute_risk", "abort": "abort_run"}
+
+
+def _detectors(state: RiskPilotState, cfg: RiskPilotConfig) -> list[str]:
+    """``anomaly_method_router``'s verdict as the detector nodes to run (in parallel)."""
+    if anomaly_method_router(state, cfg) == "both":
+        return ["zscore", "iforest"]
+    return ["zscore"]
+
+
+def build_graph(cfg: RiskPilotConfig, *, fetch: nodes.Fetch = nodes.default_fetch):
+    """The compiled main graph for ``cfg``.
+
+    ``fetch`` is the market-data call (`market_data.fetch_panel`'s shape):
+    the dashboard passes its Streamlit-cached fetch, tests a fake one.
+    Raises ``ValueError`` here, before any fetch, if the VaR levels or vol
+    windows in config don't match the `AssetRisk` fields.
+    """
+    risk.check_metric_config(cfg.thresholds.var_confidence, cfg.thresholds.vol_windows)
+
+    g = StateGraph(RiskPilotState)
+    g.add_node("fetch_data", partial(nodes.fetch_data, cfg=cfg, fetch=fetch))
+    g.add_node("refetch", partial(nodes.refetch, cfg=cfg, fetch=fetch))
+    g.add_node("abort_run", partial(nodes.abort_run, cfg=cfg))
+    g.add_node("compute_risk", partial(nodes.compute_risk, cfg=cfg))
+    g.add_node("backtest_var", partial(nodes.backtest_var, cfg=cfg))
+    g.add_node("zscore", partial(nodes.zscore, cfg=cfg))
+    g.add_node("iforest", partial(nodes.iforest, cfg=cfg))
+    g.add_node("merge_anomalies", nodes.merge_anomalies)
+    g.add_node("select_escalations", partial(nodes.select_escalations, cfg=cfg))
+
+    dq = partial(data_quality_router, cfg=cfg)
+    g.add_edge(START, "fetch_data")
+    g.add_conditional_edges("fetch_data", dq, _DATA_QUALITY_PATHS)
+    g.add_conditional_edges("refetch", dq, _DATA_QUALITY_PATHS)
+    g.add_edge("abort_run", END)
+    g.add_edge("compute_risk", "backtest_var")
+    g.add_conditional_edges("backtest_var", partial(_detectors, cfg=cfg), ["zscore", "iforest"])
+    # Separate edges, not add_edge([...], ...): on "zscore" the forest never
+    # runs, and a join would wait for it forever. On "both" the two run in
+    # the same step, so merge_anomalies still runs once, after both.
+    g.add_edge("zscore", "merge_anomalies")
+    g.add_edge("iforest", "merge_anomalies")
+    g.add_edge("merge_anomalies", "select_escalations")
+    g.add_conditional_edges("select_escalations", escalation_router, [END])
+    return g.compile()
+
+
+def initial_state(cfg: RiskPilotConfig, as_of: dt.date | None = None) -> RiskPilotState:
+    """The run's inputs (§9), all taken from ``cfg`` so nodes and state agree.
+
+    ``as_of`` None means the config's ``as_of``, then today: ``fetch_data``
+    resolves it and writes the date back to state.
+    """
+    return {
+        "tickers": list(cfg.portfolio_tickers),
+        "weights": {t: cfg.portfolio.weights[t] for t in cfg.portfolio_tickers},
+        "lookback_days": cfg.portfolio.lookback_days,
+        "as_of": as_of or cfg.portfolio.as_of,
+        "anomalies": [],
+        "investigations": [],
+        "errors": [],
+    }
+
+
+def run(
+    cfg: RiskPilotConfig,
+    *,
+    as_of: dt.date | None = None,
+    fetch: nodes.Fetch = nodes.default_fetch,
+) -> RiskPilotState:
+    """Build the graph and invoke it once; returns the final state."""
+    return build_graph(cfg, fetch=fetch).invoke(initial_state(cfg, as_of))
+
+
+# --------------------------------------------------------------------------
+# Headless printout: formatting only, every figure is read from state
+# --------------------------------------------------------------------------
+
+
+def _pct(x: float) -> str:
+    return "—" if pd.isna(x) else f"{x:.2%}"
+
+
+def format_result(state: RiskPilotState) -> str:
+    """A plain-text report of a final state."""
+    out: list[str] = []
+    panel = state.get("panel")
+    dq = state.get("data_quality") or {}
+    out.append(f"RiskPilot deterministic run, as_of {state.get('as_of')}")
+    if panel is not None:
+        out.append(
+            f"data: {dq.get('n_rows', len(panel.adj_close))} price rows × "
+            f"{panel.adj_close.shape[1]} tickers, last data {panel.last_data_date}, "
+            f"stale={dq.get('stale')}, refetches={state.get('refetch_count', 0)}"
+        )
+        for t, why in panel.unavailable.items():
+            out.append(f"  unavailable {t}: {why}")
+    for err in state.get("errors") or []:
+        out.append(f"ERROR: {err}")
+    snap = state.get("snapshot")
+    if snap is None:
+        out.append("no snapshot: the run stopped before compute_risk")
+        return "\n".join(out)
+
+    p = snap.portfolio
+    out += [
+        "",
+        "Portfolio",
+        f"  VaR 95% historical {_pct(p.portfolio_var_95)}  (var-cov {_pct(p.portfolio_var_95_vcv)},"
+        f" divergence {p.vcv_divergence:+.2%})",
+        f"  VaR 99% historical {_pct(p.portfolio_var_99)}",
+        f"  vol {_pct(p.portfolio_vol)}  diversification benefit {_pct(p.diversification_benefit)}"
+        f"  mean pairwise corr {p.mean_pairwise_corr:.2f}",
+        "",
+        "Per asset",
+    ]
+    table = pd.DataFrame(
+        {
+            t: {
+                "weight": p.weights[t],
+                "VaR95": a.var_95,
+                "VaR99": a.var_99,
+                "vol20": a.vol_20d,
+                "vol60": a.vol_60d,
+                "Δvol20": a.change["vol_20d"],
+                "kurt": a.excess_kurtosis,
+                "obs": a.n_observations,
+            }
+            for t, a in snap.per_asset.items()
+        }
+    ).T
+    fmt = {c: _pct for c in ("weight", "VaR95", "VaR99", "vol20", "vol60", "Δvol20")}
+    fmt |= {"kurt": "{:.1f}".format, "obs": lambda n: f"{int(n)}"}
+    out.append(table.to_string(formatters=fmt))
+
+    out += ["", "Backtest (95% VaR, out of sample)"]
+    for t, b in (state.get("backtest") or {}).items():
+        out.append(
+            f"  {t:6} {b.status:13} breaches {b.n_breaches}/{b.expected_breaches:.1f}"
+            f"  p_uc={b.p_value_uc:.3f}  independent={b.independent}"
+            + ("  (low power)" if b.low_power_warning else "")
+        )
+
+    merged = state.get("merged_anomalies") or []
+    by_agreement = Counter(r.agreement for r in merged)
+    out += [
+        "",
+        f"Anomalies: method {state.get('anomaly_method')}, {len(merged)} merged "
+        f"({', '.join(f'{k} {v}' for k, v in sorted(by_agreement.items())) or 'none'})",
+    ]
+    for r in merged[:10]:
+        out.append(
+            f"  {r.ticker:6} {r.observed_on} {r.metric:12} {r.agreement:12} {r.severity:6}"
+            f" score={r.score:+.3f}"
+        )
+    if len(merged) > 10:
+        out.append(f"  … {len(merged) - 10} more")
+
+    escalations = state.get("escalations") or []
+    out += ["", f"Escalations: {len(escalations)}"]
+    for e in escalations:
+        a = e.trigger["anomaly"]
+        why = f"{a.observed_on} {a.metric} {a.agreement}" if a is not None else "backtest"
+        out.append(f"  {e.ticker:6} {e.source:16} {e.priority:6} {why}")
+    return "\n".join(out)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Run the deterministic RiskPilot graph.")
+    parser.add_argument("--as-of", type=dt.date.fromisoformat, default=None)
+    parser.add_argument("-v", "--verbose", action="store_true", help="log cache and routing")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
+    print(format_result(run(load_config(), as_of=args.as_of)))
+
+
+if __name__ == "__main__":
+    main()

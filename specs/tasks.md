@@ -227,10 +227,14 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⚠️ **Verify escalation actually fires before building anything downstream.** The Investigator is the centerpiece; if this gate is too tight, it never runs and the ablation measures nothing. Both prior versions of this rule were structurally near-dormant.
 
 ### T3.3 Main graph wiring
-- [~] `graph/build.py`: nodes + conditional edges, no LLM stages yet
-- [ ] Runs headless end-to-end producing snapshot + backtest + anomalies + escalation list
+- [x] `graph/build.py`: nodes + conditional edges, no LLM stages yet
+  > All deterministic nodes are in `graph/nodes.py`. `escalation_router` returns `END` until T5.2 adds the `Send` fan-out (design §12.0). New state key `merged_anomalies`, written once by the merge node, because the `anomalies` reducer can't be overwritten. `select_escalations` now reads it instead of merging the raw list (design §9, §11.3). Wiring choices are in design §4.
+- [x] Runs headless end-to-end producing snapshot + backtest + anomalies + escalation list
+  > `tests/test_build.py`, offline. Covers the full run with an injected NVDA crash that escalates, node order ending at `select_escalations`, missing holding → refetch → abort before `compute_risk`, stale holding → one refetch then proceed, missing context ticker doesn't stop the run, the `"both"` branch runs the forest beside z-score with a single merge, a low sample runs z-score only, and `main()` prints.
 
 **Done when:** `python -m riskpilot.graph.build` prints a full deterministic result.
+
+> Done-when checked 2026-12-05 on real data. Live (`as_of` 2026-12-05, a Saturday; data through Fri 2026-12-04, not stale): it printed the portfolio, per-asset table, 5 backtests, 159 merged anomalies (method `both`) and 0 escalations, in ~5 s. `--as-of 2020-03-20`: 3 escalations (NVDA, JPM, MSFT, all `anomaly_high`/`high`), matching the T3.2 check.
 
 ---
 

@@ -21,6 +21,8 @@ import logging
 import math
 from typing import Literal
 
+from langgraph.graph import END
+
 from riskpilot.adapters.config_loader import RiskPilotConfig
 from riskpilot.adapters.market_data import is_stale
 from riskpilot.core.returns import short_holdings
@@ -37,6 +39,7 @@ __all__ = [
     "frozen_holdings",
     "data_quality_router",
     "anomaly_method_router",
+    "escalation_router",
 ]
 
 FROZEN_FEED_DAYS = 5
@@ -146,3 +149,21 @@ def anomaly_method_router(state: RiskPilotState, cfg: RiskPilotConfig) -> Anomal
     if kurt > cfg.thresholds.fat_tail_kurtosis or miscal:
         return "both"
     return "zscore"
+
+
+# --------------------------------------------------------------------------
+# escalation_router (§12.0 runtime fan-out)
+# --------------------------------------------------------------------------
+
+
+def escalation_router(state: RiskPilotState) -> str:
+    """The edge after ``select_escalations``. For now it always ends the run.
+
+    The investigator subgraph and the commentary writer don't exist yet, so
+    there is nowhere to dispatch to: escalated or not, the deterministic
+    run is complete. It only reads state; ``escalations`` and
+    ``escalated_tickers`` are already written by the node. T5.2 replaces
+    this with the ``Send("investigate", ...)`` fan-out, and with
+    ``"write_commentary"`` when nothing escalated.
+    """
+    return END

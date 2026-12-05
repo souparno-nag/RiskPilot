@@ -10,6 +10,7 @@ import pytest
 
 from riskpilot.adapters.config_loader import load_config
 from riskpilot.core import escalation as esc
+from riskpilot.core.anomaly import merge_anomalies
 from riskpilot.graph.nodes import select_escalations
 from riskpilot.models import AnomalyRecord, BacktestResult
 
@@ -91,9 +92,9 @@ def one(ticker, anomalies=(), backtest=None, scores=None, *, recent_since=None):
 
 
 def node_state(anomalies=(), backtest=None, scores=None):
-    """The state the select_escalations node reads (anomalies are raw records)."""
+    """The state select_escalations reads: raw records, merged as the merge node does."""
     return {
-        "anomalies": list(anomalies),
+        "merged_anomalies": merge_anomalies(anomalies),
         "backtest": backtest or {},
         "iforest_scores": scores,
         "returns": pd.DataFrame(index=DAYS),
@@ -236,9 +237,9 @@ def test_only_high_severity_univariate_anomalies_take_path_a():
     assert one("AAPL", [zrec("AAPL", z=3.8, severity="medium")], bt("AAPL")) is None
 
 
-def test_node_merges_raw_detector_output(cfg):
+def test_both_detectors_promote_into_path_a(cfg):
     # A medium z-score day the forest also flags merges to "both" and is
-    # promoted to high: path (a). The node gets raw records and merges them.
+    # promoted to high: path (a).
     raw = [zrec("MSFT", z=3.8, severity="medium"), frec("MSFT", -0.5)]
     out = select_escalations(node_state(raw, {"MSFT": bt("MSFT")}, {"MSFT": SCORES}), cfg)
     [e] = out["escalations"]

@@ -189,6 +189,21 @@ Separately, two **deterministic** conditional routers (`data_quality_router`,
 `anomaly_method_router`) handle rule-based branching. These are not agentic and
 §11 says so explicitly — keeping the two categories distinct is the point.
 
+**Wiring (`graph/build.py`, T3.3).** `build_graph(cfg, *, fetch)` binds
+`cfg` into every router and node with `functools.partial`. `fetch` is the
+market-data call (`fetch_panel`'s shape): the dashboard passes its
+Streamlit-cached fetch, and tests pass a fake. `initial_state(cfg, as_of)`
+derives the §9 inputs from `cfg`, and nodes read holdings, weights and
+lookback from `cfg` too, so the two can't disagree. `fetch_data` writes the
+resolved `as_of` back to state. After `backtest_var`, the anomaly edge
+returns the node list to run (`["zscore"]` or `["zscore", "iforest"]`). Each
+detector has its own edge into `merge_anomalies`, not a join, because a join
+would wait forever for a forest that never runs on `"zscore"`. On `"both"`
+the two run in the same step, so the merge runs once. The merge node writes
+`merged_anomalies` and `anomaly_method` (`"both"` exactly when the forest
+ran). `python -m riskpilot.graph.build [--as-of DATE]` runs it headless and
+prints the result.
+
 ## 5. Data flow contract
 
 ```
@@ -492,7 +507,8 @@ class RiskPilotState(TypedDict, total=False):
     # data stage
     panel: Optional[MarketPanel]      # adj_close + volume, full universe
     returns: Optional[pd.DataFrame]   # log returns, FULL universe
-    data_quality: Optional[dict]      # {"stale": bool, "missing": [...], "n_rows": int}
+    data_quality: Optional[dict]      # {"stale": bool, "missing": [...],
+                                      #  "frozen": [...], "n_rows": int}
     refetch_count: int                # guards against infinite retry loop
 
     # compute stage
@@ -504,8 +520,13 @@ class RiskPilotState(TypedDict, total=False):
     escalations: list[Escalation]     # written by select_escalations node
     escalated_tickers: list[str]      # same, tickers only (writer prompt)
 
-    # detection — accumulator, both branches may append
+    # detection — accumulator, both branches may append (raw detector output)
     anomalies: Annotated[list[AnomalyRecord], operator.add]
+    merged_anomalies: Optional[list[AnomalyRecord]]  # written once by the
+                                      # merge_anomalies node: agreement-labelled
+                                      # and ranked. The reducer above can't be
+                                      # overwritten, so every later reader
+                                      # (escalation, writer, dashboard) uses this
     iforest_scores: Optional[dict[str, pd.Series]]  # ticker → raw
                                       # score_samples for every scored day in
                                       # the window; written by the iforest
@@ -655,8 +676,11 @@ Interface (pure, no I/O):
   drops, for `data_quality["missing"]`.
 - A holding below `MIN_OBS`, or absent from the panel, raises
   `InsufficientHistoryError`, naming every such holding with its row count
-  (and the adapter's `unavailable` reason, if any). The node catches it and
-  ends the run with that message in `errors`.
+  (and the adapter's `unavailable` reason, if any). In the graph it can't
+  happen: `data_quality_router` only returns `"proceed"` when
+  `short_holdings` is empty, and otherwise ends the run through `abort_run`
+  with the same message in `errors` (§11.1). So `compute_risk` doesn't catch
+  it; if it were ever raised, that would be a bug worth a traceback.
 - `short_holdings(panel, min_observations)` is the same check without
   raising; `data_quality_router` uses it so both agree on what "missing"
   means.
@@ -1290,9 +1314,10 @@ Report the escalation rate and where the parameters landed.
   `select_escalations` node in `graph/nodes.py` calls them and writes
   `escalations` + `escalated_tickers`. `escalation_router` (the `Send`
   edge, T5.2) only reads them.
-- *Input:* `state["anomalies"]` holds raw detector output (the reducer), and
-  `merge_anomalies` isn't idempotent, so the node merges it before
-  checking eligibility. Only `portfolio_tickers` are considered.
+- *Input:* `state["merged_anomalies"]`, written once by the
+  `merge_anomalies` node (T3.3). `state["anomalies"]` is the raw reducer,
+  and `merge_anomalies` isn't idempotent, so nothing merges it twice. Only
+  `portfolio_tickers` are considered.
 - *Recency:* `nth_trading_day_back` is `recency_cutoff(returns.index, N)`,
   the first of the last N rows of the returns index. That index is the data's
   own trading calendar, so holidays are skipped. A live run before the close
@@ -1519,6 +1544,11 @@ Adding `investigator_graph` directly as the node breaks in two ways:
 
 The wrapper returns only `investigations`, which has the `operator.add`
 reducer, so N parallel branches merge cleanly.
+
+**Until T5.2** (T3.3 wiring), `escalation_router` in `graph/routers.py`
+returns `END` whatever was escalated. There is no investigator or writer to
+dispatch to yet, so the deterministic run ends after `select_escalations`
+with `escalations` and `escalated_tickers` already in state.
 
 #### Prompt (`prompts/investigator.txt`)
 

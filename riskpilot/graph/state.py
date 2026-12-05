@@ -47,7 +47,8 @@ class RiskPilotState(TypedDict, total=False):
     # data stage
     panel: Optional[MarketPanel]  # adj_close + volume, full universe
     returns: Optional[pd.DataFrame]  # log returns, FULL universe
-    data_quality: Optional[dict]  # {"stale": bool, "missing": [...], "n_rows": int}
+    data_quality: Optional[dict]  # {"stale": bool, "missing": [...],
+    # "frozen": [...], "n_rows": int}; see nodes.assess_data_quality
     refetch_count: int  # guards against an infinite retry loop
 
     # compute stage
@@ -59,8 +60,11 @@ class RiskPilotState(TypedDict, total=False):
     escalations: list[Escalation]  # written by the select_escalations node
     escalated_tickers: list[str]  # same, tickers only (writer prompt)
 
-    # detection: accumulator, both branches may append
+    # detection: accumulator, both branches may append (raw detector output)
     anomalies: Annotated[list[AnomalyRecord], operator.add]
+    merged_anomalies: Optional[list[AnomalyRecord]]  # merge_anomalies node:
+    # agreement-labelled and ranked, written once. The reducer above can't be
+    # overwritten, so every later reader uses this key.
     iforest_scores: Optional[dict[str, pd.Series]]  # ticker → raw
     # score_samples for every scored day in the window; written by the
     # iforest node only. §11.3 path (b) ranks against it.

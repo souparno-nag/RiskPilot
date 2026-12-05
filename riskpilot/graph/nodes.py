@@ -1,19 +1,102 @@
 """Graph node functions (Design §4). Each returns a partial state update.
 
-Like the routers, nodes that need config take it as a second argument;
-``graph/build.py`` binds it with ``functools.partial``.
+Like the routers, nodes that need config take it as a keyword argument;
+``graph/build.py`` binds it with ``functools.partial``. The two fetch nodes
+also take ``fetch``, the market-data call, so the dashboard can put its
+Streamlit cache in front of it and tests can serve fake prices.
+
+Nodes read the run's parameters (holdings, weights, lookback) from ``cfg``.
+The matching state inputs are written once from the same ``cfg``
+(`graph.build.initial_state`), so they can't disagree.
+
+Core functions are called through their modules (``risk.compute_snapshot``,
+not a bare imported name), so a test that patches the module attribute
+reaches the graph.
 """
 
 from __future__ import annotations
 
-from riskpilot.adapters.config_loader import RiskPilotConfig
-from riskpilot.core import escalation
-from riskpilot.core.anomaly import merge_anomalies
-from riskpilot.core.returns import InsufficientHistoryError
-from riskpilot.graph.routers import missing_holdings
-from riskpilot.graph.state import RiskPilotState
+from collections.abc import Callable
 
-__all__ = ["abort_run", "select_escalations"]
+from riskpilot.adapters import market_data
+from riskpilot.adapters.config_loader import RiskPilotConfig
+from riskpilot.core import anomaly, backtest, escalation, risk
+from riskpilot.core import returns as core_returns
+from riskpilot.graph.routers import frozen_holdings, missing_holdings
+from riskpilot.graph.state import RiskPilotState
+from riskpilot.models import MarketPanel
+
+__all__ = [
+    "BACKTEST_CONFIDENCE",
+    "Fetch",
+    "default_fetch",
+    "assess_data_quality",
+    "fetch_data",
+    "refetch",
+    "abort_run",
+    "compute_risk",
+    "backtest_var",
+    "zscore",
+    "iforest",
+    "merge_anomalies",
+    "select_escalations",
+]
+
+BACKTEST_CONFIDENCE = 0.95  # the backtest runs at 95% (§10.3, `BacktestResult.confidence`)
+
+Fetch = Callable[..., MarketPanel]
+"""``fetch(cfg, *, as_of, refresh) -> MarketPanel``, `market_data.fetch_panel`'s shape."""
+
+
+def default_fetch(cfg: RiskPilotConfig, *, as_of, refresh: bool = False) -> MarketPanel:
+    """`market_data.fetch_panel` with its default cache and downloader."""
+    return market_data.fetch_panel(cfg, as_of=as_of, refresh=refresh)
+
+
+# --------------------------------------------------------------------------
+# Data stage
+# --------------------------------------------------------------------------
+
+
+def assess_data_quality(panel: MarketPanel, cfg: RiskPilotConfig) -> dict:
+    """``state["data_quality"]``: the facts ``data_quality_router`` decides on.
+
+    ``missing`` is every universe ticker without usable data, in universe
+    order: the adapter's ``unavailable`` (plus context tickers that
+    `compute_returns` dropped, once it has run) and any holding below
+    ``min_observations``. ``stale`` and ``frozen`` cover holdings only.
+    """
+    short = missing_holdings(panel, cfg)
+    missing = [t for t in panel.universe if t in panel.unavailable or t in short]
+    return {
+        "stale": market_data.is_stale(
+            panel.last_data_date, panel.as_of, cfg.thresholds.cache.max_data_lag_business_days
+        ),
+        "missing": missing,
+        "frozen": frozen_holdings(panel),
+        "n_rows": len(panel.adj_close),
+    }
+
+
+def fetch_data(state: RiskPilotState, cfg: RiskPilotConfig, fetch: Fetch = default_fetch) -> dict:
+    """Fetch the panel. ``as_of`` None resolves in the adapter (config, then today)."""
+    panel = fetch(cfg, as_of=state.get("as_of"), refresh=False)
+    return {
+        "panel": panel,
+        "as_of": panel.as_of,
+        "refetch_count": 0,
+        "data_quality": assess_data_quality(panel, cfg),
+    }
+
+
+def refetch(state: RiskPilotState, cfg: RiskPilotConfig, fetch: Fetch = default_fetch) -> dict:
+    """The router's single refetch: bypasses the cache, counts toward the loop guard."""
+    panel = fetch(cfg, as_of=state["as_of"], refresh=True)
+    return {
+        "panel": panel,
+        "refetch_count": state.get("refetch_count", 0) + 1,
+        "data_quality": assess_data_quality(panel, cfg),
+    }
 
 
 def abort_run(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
@@ -29,7 +112,105 @@ def abort_run(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
     missing = missing_holdings(panel, cfg)
     reasons = panel.unavailable if panel is not None else {}
     return {
-        "errors": [str(InsufficientHistoryError(missing, cfg.thresholds.min_observations, reasons))]
+        "errors": [
+            str(
+                core_returns.InsufficientHistoryError(
+                    missing, cfg.thresholds.min_observations, reasons
+                )
+            )
+        ]
+    }
+
+
+# --------------------------------------------------------------------------
+# Compute stage
+# --------------------------------------------------------------------------
+
+
+def compute_risk(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
+    """Returns over the full universe, then the holdings-only `RiskSnapshot`.
+
+    Reached only on ``"proceed"``, which ``data_quality_router`` gives only
+    when `short_holdings` is empty: the same check `compute_returns` raises
+    `InsufficientHistoryError` on. So that error can't occur here, and if it
+    ever did it would be a bug worth a traceback.
+    """
+    result = core_returns.compute_returns(state["panel"], cfg.thresholds.min_observations)
+    snapshot = risk.compute_snapshot(
+        result.returns,
+        {t: cfg.portfolio.weights[t] for t in cfg.portfolio_tickers},
+        as_of=result.panel.as_of,
+        lookback_days=cfg.portfolio.lookback_days,
+        direction_lag_days=cfg.thresholds.direction_lag_days,
+    )
+    return {
+        "panel": result.panel,  # minus context tickers dropped for short history
+        "returns": result.returns,
+        "snapshot": snapshot,
+        "data_quality": assess_data_quality(result.panel, cfg),
+    }
+
+
+def backtest_var(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
+    th = cfg.thresholds
+    return {
+        "backtest": backtest.run_backtests(
+            state["returns"],
+            cfg.portfolio_tickers,
+            window=th.backtest_window,
+            lookback_days=cfg.portfolio.lookback_days,
+            confidence=BACKTEST_CONFIDENCE,
+            kupiec_alpha=th.kupiec_alpha,
+            christoffersen_alpha=th.christoffersen_alpha,
+            min_breaches_for_conclusive=th.min_breaches_for_conclusive,
+            low_power_breach_threshold=th.low_power_breach_threshold,
+        )
+    }
+
+
+# --------------------------------------------------------------------------
+# Detection: zscore always, iforest alongside it on "both" (§11.2)
+# --------------------------------------------------------------------------
+
+
+def zscore(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
+    th = cfg.thresholds
+    records = anomaly.detect_zscore(
+        state["returns"],
+        cfg.portfolio_tickers,
+        lookback_days=cfg.portfolio.lookback_days,
+        zscore_window=th.zscore_window,
+        threshold=th.zscore_threshold,
+    )
+    return {"anomalies": records}  # the reducer: iforest may append in the same step
+
+
+def iforest(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
+    th = cfg.thresholds
+    scan = anomaly.detect_iforest(
+        state["returns"],
+        state["panel"].volume,
+        cfg.portfolio_tickers,
+        lookback_days=cfg.portfolio.lookback_days,
+        zscore_window=th.zscore_window,
+        contamination=th.iforest_contamination,
+        random_state=th.iforest_random_state,
+    )
+    return {"anomalies": scan.records, "iforest_scores": scan.scores}
+
+
+def merge_anomalies(state: RiskPilotState) -> dict:
+    """Join the detector branches: label agreement, rank, record which method ran.
+
+    ``anomalies`` is an ``operator.add`` reducer, so the merged list can't
+    be written back into it. It goes to ``merged_anomalies`` instead, which
+    every later reader uses (escalation, the writer, the dashboard). The raw
+    list stays as the detectors' audit trail. ``anomaly_method`` is
+    ``"both"`` exactly when the forest ran.
+    """
+    return {
+        "merged_anomalies": anomaly.merge_anomalies(state.get("anomalies") or []),
+        "anomaly_method": "both" if state.get("iforest_scores") is not None else "zscore",
     }
 
 
@@ -37,17 +218,14 @@ def select_escalations(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
     """Rank eligible holdings and write ``escalations`` + ``escalated_tickers`` (§11.3).
 
     A node, not the edge: a conditional edge can't write state, and the
-    writer prompt needs ``escalated_tickers``. ``escalation_router`` (T5.2)
-    only reads what this writes.
-
-    ``state["anomalies"]`` is the reducer's raw detector output, which is
-    what `merge_anomalies` expects (it is not idempotent), so it is merged
-    here. Recency counts back over the returns index, the data's own trading
+    writer prompt needs ``escalated_tickers``. ``escalation_router`` only
+    reads what this writes. Reads ``merged_anomalies`` (agreement labels
+    set). Recency counts back over the returns index, the data's own trading
     calendar.
     """
     esc = cfg.thresholds.escalation
     ranked = escalation.select_escalations(
-        merge_anomalies(state.get("anomalies") or []),
+        state.get("merged_anomalies") or [],
         state.get("backtest") or {},
         state.get("iforest_scores"),
         cfg.portfolio_tickers,
