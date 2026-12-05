@@ -232,7 +232,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Runs headless end-to-end producing snapshot + backtest + anomalies + escalation list
   > `tests/test_build.py`, offline. Covers the full run with an injected NVDA crash that escalates, node order ending at `select_escalations`, missing holding → refetch → abort before `compute_risk`, stale holding → one refetch then proceed, missing context ticker doesn't stop the run, the `"both"` branch runs the forest beside z-score with a single merge, a low sample runs z-score only, and `main()` prints.
 - [x] Dashboard Run invokes the graph instead of calling the stages directly (added at the user's request, 2026-12-05)
-  > `build.run` with a Streamlit-cached fetch; the router's refetch bypasses that cache. Renderers are unchanged. Tests: `test_run_invokes_the_graph`, `test_missing_holding_refetches_once_bypassing_cache` in `tests/test_dashboard.py`. Design §13 updated. Not yet confirmed in a browser with `streamlit run`.
+  > `build.run` with a Streamlit-cached fetch; the router's refetch bypasses that cache. Renderers are unchanged. Tests: `test_run_invokes_the_graph`, `test_missing_holding_refetches_once_bypassing_cache` in `tests/test_dashboard.py`. Design §13 updated. Confirmed 2026-12-05 by the user's `streamlit run`: the as_of 2026-12-05 run shows the same figures as the headless run (VaR 95% 1.89%, var-cov 2.16%, VaR 99% 3.47%, vol 20.83%, div. benefit 1.11%, mean corr 0.22), last data 2026-12-04, and no errors.
 
 **Done when:** `python -m riskpilot.graph.build` prints a full deterministic result.
 
