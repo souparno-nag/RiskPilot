@@ -75,6 +75,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] **`as_of` support**: return only rows dated ≤ `as_of` (default today); every date rule measures from `as_of`, never the clock
 - [x] TTL invalidation: live runs — fetch > 24h old, or last data date > 3 business days behind `as_of`; historical runs — valid if the cache covers the window ending at `as_of`
 - [x] Context-ticker failures populate `unavailable` and **never raise**
+- [x] Drop today's unfinished trading day until after the US close (16:00 New York), and never cache it; a live cache fetched before the latest close is refetched (added 2026-12-05, Design §10.0)
+  > Tests: `test_live_run_drops_unfinished_trading_day`, `test_unfinished_day_uses_new_york_time_not_local`, `test_historical_cache_from_unfinished_day_is_not_trusted`, `test_last_complete_session`.
 - [x] Tests: `test_universe_includes_context_tickers`, `test_cache_invalidates_when_stale`, `test_panel_carries_volume`, `test_missing_context_ticker_does_not_fail_run`, `test_as_of_truncates_future_rows`, `test_historical_run_not_flagged_stale`
   > Note: these cover the adapter half of each §15 assertion. The halves that need later code are left for those tasks: the router verdict in `test_historical_run_not_flagged_stale` (T3.1), the tool's error result in `test_missing_context_ticker_does_not_fail_run` (T4.1), and volume reaching `InvestigationState` in `test_panel_carries_volume` (T5.2). Tests are in `tests/test_market_data.py`, all offline with a fake downloader.
 

@@ -587,11 +587,23 @@ answering it with the same result is what keeps it stuck.
   `lookback_days` test days, which `test_backtest_test_period_spans_lookback`
   relies on.
 - **Point in time:** no row is dated after `as_of`.
+- **Completed sessions only:** a bar is final once the US regular session
+  closes (16:00 America/New_York; early closes are treated as 16:00, and
+  holidays aren't modelled). `last_complete_session(now)` is the latest
+  weekday whose close has passed, measured in New York time whatever the
+  user's timezone. Rows after it are intraday snapshots: they are dropped
+  before caching and before assembly, so the panel ends at
+  `min(as_of, last_complete_session)`. A live run before Friday's close
+  therefore ends on Thursday, while `panel.as_of` stays the requested date.
+  The cache's recorded `requested_end` is capped the same way, so a
+  historical run never trusts a fetch that saw only a partial bar.
 - **Cache:** one parquet file per ticker in `data/cache/`, with `fetched_at`,
   `last_data_date` and the requested date range in the file's metadata. Every
   cache hit logs the data's age.
   - *Live run* (`as_of` is today): invalid if the fetch is older than
-    `cache.max_age_hours`, or the ticker's last data date is more than
+    `cache.max_age_hours`, if it was made before the latest completed
+    session's close (so the first run after the close picks up the final
+    bar), or if the ticker's last data date is more than
     `cache.max_data_lag_business_days` behind `as_of`.
   - *Historical run*: valid if the cached fetch covered the whole window
     ending at `as_of` and was made after `as_of` (so that day's bar was

@@ -12,6 +12,11 @@ Rules this module owns:
 - **Point in time.** No row is dated after ``as_of`` (default: today). Every
   date rule is measured from ``as_of``; only the live-run fetch-age rule reads
   the clock, because that rule is about the fetch, not the data.
+- **Completed sessions only.** A bar is final once the US regular session has
+  closed (16:00 America/New_York). Until then today's row is an intraday
+  snapshot, so it is dropped before caching and before assembly; see
+  `last_complete_session`. A live cache fetched before the latest close is
+  invalid, so the final bar is picked up on the first run after the close.
 - **Cache TTL.** Live runs (``as_of`` is today): a ticker's cache is invalid
   when the fetch is older than ``cache.max_age_hours`` or its last data date is
   more than ``cache.max_data_lag_business_days`` behind ``as_of``. Historical
@@ -34,6 +39,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -49,6 +55,10 @@ DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[2] / "data" / "cache"
 COLUMNS = ("adj_close", "volume")
 _META_KEY = b"riskpilot.cache"
 _CACHE_SCHEMA = 1
+
+MARKET_TZ = ZoneInfo("America/New_York")
+MARKET_CLOSE = dt.time(16, 0)  # regular-session close. Early-close days (13:00)
+# are treated as closing at 16:00: conservative, the bar just waits 3h longer.
 
 Downloader = Callable[[list[str], dt.date, dt.date], Mapping[str, pd.DataFrame]]
 """``(tickers, start, end)`` → ``{ticker: frame}``, both dates inclusive.
@@ -84,6 +94,28 @@ def business_days_behind(last_data_date: dt.date, as_of: dt.date) -> int:
 def is_stale(last_data_date: dt.date, as_of: dt.date, max_lag_business_days: int) -> bool:
     """True when the last data date is more than the allowed lag behind ``as_of``."""
     return business_days_behind(last_data_date, as_of) > max_lag_business_days
+
+
+def last_complete_session(now: dt.datetime) -> dt.date:
+    """The latest weekday whose US regular session had closed by ``now``.
+
+    Measured in New York time, whatever the caller's timezone: at 01:00 IST on
+    Saturday it is still Friday 14:30 in New York, so Friday's bar is
+    unfinished and this returns Thursday. A naive ``now`` is taken as local
+    time. Exchange holidays are not modelled; a holiday simply has no row.
+    """
+    ny = _aware(now).astimezone(MARKET_TZ)
+    day = ny.date()
+    if ny.time() < MARKET_CLOSE:
+        day -= dt.timedelta(days=1)
+    while day.weekday() >= 5:  # Sat/Sun → Friday
+        day -= dt.timedelta(days=1)
+    return day
+
+
+def session_close(day: dt.date) -> dt.datetime:
+    """When ``day``'s regular session closes (16:00 New York, tz-aware)."""
+    return dt.datetime.combine(day, MARKET_CLOSE, tzinfo=MARKET_TZ)
 
 
 def required_rows(cfg: RiskPilotConfig) -> int:
@@ -177,6 +209,9 @@ def cache_invalid_reason(
         age = now - entry.fetched_at
         if age > dt.timedelta(hours=max_age_hours):
             return f"fetched {age} ago (> {max_age_hours}h)"
+        latest = last_complete_session(now)
+        if _aware(entry.fetched_at) < session_close(latest):
+            return f"fetched before the {latest} close; that session's final bar is missing"
         lag = business_days_behind(entry.last_data_date, as_of)
         if lag > max_lag_business_days:
             return (
@@ -253,6 +288,8 @@ def fetch_panel(
     now = clock()
     as_of = as_of or cfg.portfolio.as_of or now.date()
     live = as_of >= now.date()
+    # Rows after this date are intraday snapshots, not final bars.
+    complete = last_complete_session(now)
     cache_dir = Path(cache_dir)
     cache_cfg = cfg.thresholds.cache
     n_rows = required_rows(cfg)
@@ -308,11 +345,19 @@ def fetch_panel(
             if frame is None:
                 unavailable[t] = "no data returned by the data source"
                 continue
+            # Never cache an unfinished session: after the close it would be
+            # served as if it were the final bar.
+            frame = frame.loc[frame.index <= pd.Timestamp(complete)]
+            if frame.empty:
+                unavailable[t] = f"no completed-session data on or before {complete}"
+                continue
             entry = CacheEntry(
                 data=frame,
                 fetched_at=now,
                 requested_start=start,
-                requested_end=end,
+                # Only completed sessions are final, so that is all this
+                # fetch covers (the historical-cache rule checks this).
+                requested_end=min(end, complete),
                 last_data_date=frame.index[-1].date(),
             )
             try:
@@ -322,10 +367,11 @@ def fetch_panel(
             frames[t] = frame
             fetched_at[t] = now
 
-    adj_close, volume = _assemble(frames, universe, as_of, n_rows)
+    cutoff = min(as_of, complete)
+    adj_close, volume = _assemble(frames, universe, cutoff, n_rows)
     for t in list(frames):
         if t not in adj_close.columns:
-            unavailable[t] = f"no data on or before as_of {as_of}"
+            unavailable[t] = f"no completed-session data on or before {cutoff}"
 
     holdings = [t for t in cfg.portfolio_tickers if t in adj_close.columns]
     return MarketPanel(
@@ -343,6 +389,11 @@ def fetch_panel(
 # --------------------------------------------------------------------------
 # Helpers
 # --------------------------------------------------------------------------
+
+
+def _aware(t: dt.datetime) -> dt.datetime:
+    """Naive datetimes are local time; make them comparable with aware ones."""
+    return t if t.tzinfo is not None else t.astimezone()
 
 
 def _normalize(frame: pd.DataFrame) -> pd.DataFrame:
@@ -365,7 +416,10 @@ def _validated(frame: pd.DataFrame | None) -> pd.DataFrame | None:
 def _assemble(
     frames: Mapping[str, pd.DataFrame], universe: Iterable[str], as_of: dt.date, n_rows: int
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Wide [dates × tickers] frames: rows ≤ as_of, last n_rows dates, universe order."""
+    """Wide [dates × tickers] frames: rows ≤ ``as_of``, last n_rows dates, universe order.
+
+    ``fetch_panel`` passes the earlier of ``as_of`` and the last completed session.
+    """
     cutoff = pd.Timestamp(as_of)
     cols = [t for t in universe if t in frames]
     if not cols:

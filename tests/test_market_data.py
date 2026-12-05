@@ -282,3 +282,79 @@ def test_business_days_behind(last, as_of, behind):
     last, as_of = dt.date.fromisoformat(last), dt.date.fromisoformat(as_of)
     assert md.business_days_behind(last, as_of) == behind
     assert md.is_stale(last, as_of, 3) == (behind > 3)
+
+
+# --------------------------------------------------------------------------
+# Unfinished trading day (live runs drop today's bar until the US close)
+# --------------------------------------------------------------------------
+
+FRI = dt.date(2026, 12, 4)
+THU = dt.date(2026, 12, 3)
+FRI_MIDDAY = dt.datetime(2026, 12, 4, 17, 0, tzinfo=TZ)  # 12:00 New York (EST)
+FRI_AFTER_CLOSE = dt.datetime(2026, 12, 4, 21, 30, tzinfo=TZ)  # 16:30 New York
+
+
+def test_live_run_drops_unfinished_trading_day(cfg, tmp_path):
+    # Midday Friday the source already has a Friday row: an intraday snapshot.
+    panel = fetch(cfg, tmp_path, FakeDownloader(last_date=FRI), now=FRI_MIDDAY)
+
+    assert panel.as_of == FRI
+    assert panel.adj_close.index.max() == pd.Timestamp(THU)
+    assert panel.volume.index.max() == pd.Timestamp(THU)
+    assert panel.last_data_date == THU
+    assert len(panel.adj_close) == md.required_rows(cfg)  # window still full
+    assert not md.is_stale(panel.last_data_date, panel.as_of, 3)
+    # The partial bar never reaches the cache either.
+    assert md.read_cache(tmp_path, "AAPL").data.index.max() == pd.Timestamp(THU)
+
+    # After the close, the cache from midday is refetched and Friday appears.
+    dl = FakeDownloader(last_date=FRI)
+    after = fetch(cfg, tmp_path, dl, now=FRI_AFTER_CLOSE)
+    assert set(dl.tickers_requested) == EXPECTED_UNIVERSE
+    assert after.adj_close.index.max() == pd.Timestamp(FRI)
+    assert after.last_data_date == FRI
+
+    # And that post-close cache is served for the rest of the evening.
+    later = FakeDownloader(last_date=FRI)
+    fetch(cfg, tmp_path, later, now=FRI_AFTER_CLOSE + dt.timedelta(hours=2))
+    assert later.calls == []
+
+
+def test_unfinished_day_uses_new_york_time_not_local(cfg, tmp_path):
+    # 01:00 Saturday in India is 14:30 Friday in New York: Friday is unfinished.
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    now = dt.datetime(2026, 12, 5, 1, 0, tzinfo=ist)
+    panel = fetch(cfg, tmp_path, FakeDownloader(last_date=FRI), now=now)
+
+    assert panel.as_of == dt.date(2026, 12, 5)  # local "today"
+    assert panel.adj_close.index.max() == pd.Timestamp(THU)
+
+
+def test_historical_cache_from_unfinished_day_is_not_trusted(cfg, tmp_path):
+    # Fetched at 01:00 Saturday IST (14:30 Friday New York), then a historical
+    # run for Friday a week later. The fetch's local date is after as_of, but
+    # it never held Friday's final bar, so it must not count as covering it.
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    fetched = dt.datetime(2026, 12, 5, 1, 0, tzinfo=ist)
+    fetch(cfg, tmp_path, FakeDownloader(last_date=FRI), now=fetched)
+    assert md.read_cache(tmp_path, "AAPL").requested_end == THU
+
+    dl = FakeDownloader(last_date=FRI)
+    panel = fetch(cfg, tmp_path, dl, as_of=FRI, now=fetched + dt.timedelta(days=7))
+    assert set(dl.tickers_requested) == EXPECTED_UNIVERSE
+    assert panel.adj_close.index.max() == pd.Timestamp(FRI)
+
+
+@pytest.mark.parametrize(
+    "now, expected",
+    [
+        (dt.datetime(2026, 12, 4, 20, 59, tzinfo=TZ), THU),  # Fri 15:59 EST
+        (dt.datetime(2026, 12, 4, 21, 0, tzinfo=TZ), FRI),  # Fri 16:00 EST
+        (dt.datetime(2026, 12, 5, 15, 0, tzinfo=TZ), FRI),  # Saturday
+        (dt.datetime(2026, 12, 7, 14, 0, tzinfo=TZ), FRI),  # Mon 09:00 EST
+        (dt.datetime(2026, 7, 15, 19, 30, tzinfo=TZ), dt.date(2026, 7, 14)),  # 15:30 EDT
+        (dt.datetime(2026, 7, 15, 20, 30, tzinfo=TZ), dt.date(2026, 7, 15)),  # 16:30 EDT
+    ],
+)
+def test_last_complete_session(now, expected):
+    assert md.last_complete_session(now) == expected
