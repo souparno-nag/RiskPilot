@@ -291,15 +291,18 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 5 — The Investigator ⭐
 
 ### T5.1 Subgraph skeleton with mocked LLM
-- [~] `graph/subgraph.py`: `investigator_node`, `tool_node`, `conclude_node`
-- [ ] Declare `pending_tool` / `pending_args` in `InvestigationState`
-- [ ] `hypothesis_trace` appended each LLM turn; `changed_hypothesis` assigned retroactively at conclusion (`None` for a result the LLM never saw), not in `tool_node`
-- [ ] `add_edge("tools", "investigator")` — **the cycle**
-- [ ] `called_signatures` no-repeat guard (2× identical → refusal note, tool not re-executed)
-- [ ] Iteration cap → `terminated_by="iteration_cap"`, a **normal outcome, not an error**
-- [ ] Tests with scripted mock LLM: `test_investigator_respects_iteration_cap` ⭐, `test_investigator_no_repeat_calls`, `test_investigator_terminates_on_conclude`, `test_evidence_chain_ordering`, `test_changed_hypothesis_labels`
+- [x] `graph/subgraph.py`: `investigator_node`, `tool_node`, `conclude_node`
+- [x] Declare `pending_tool` / `pending_args` in `InvestigationState`
+- [x] `hypothesis_trace` appended each LLM turn; `changed_hypothesis` assigned retroactively at conclusion (`None` for a result the LLM never saw), not in `tool_node`
+- [x] `add_edge("tools", "investigator")` — **the cycle**
+- [x] `called_signatures` no-repeat guard (2× identical → refusal note, tool not re-executed)
+- [x] Iteration cap → `terminated_by="iteration_cap"`, a **normal outcome, not an error**
+- [x] Tests with scripted mock LLM: `test_investigator_respects_iteration_cap` ⭐, `test_investigator_no_repeat_calls`, `test_investigator_terminates_on_conclude`, `test_evidence_chain_ordering`, `test_changed_hypothesis_labels`
 
 **Done when:** an always-call-tool mock terminates cleanly at 6 iterations. **No real API calls in these tests.**
+
+> Done: `test_investigator_respects_iteration_cap` runs an always-call-tool mock: 6 LLM calls, 6 tool runs, `terminated_by="iteration_cap"`, no error. 17 tests in `tests/test_investigator.py`, all with a scripted fake LLM and the real tools on synthetic data. `tool_node` goes through `diagnostics.call_tool`, so an unknown tool or bad args is an error `ToolCall` in the evidence and the loop goes on (§17). `conclude_node` builds the result on every path (concluded, cap, error). The LLM failing, or replying with something unusable, ends with `terminated_by="error"`. New `InvestigationState` keys: `reasoning`, `model`, `error`. Design §9.1 and §12.0 updated to match.
+> The prompt is a minimal inline template (`render_prompt`) for now. The `prompts/investigator.txt` file, the 60 s timeout and the log are T5.3. The checkpointer and `recursion_limit` at invoke time are for T5.2's `investigate` wrapper (`build_investigator(cfg, llm)`).
 
 ### T5.2 Send fan-out
 - [ ] `escalation_router` returns `[Send("investigate", {...}) for t in escalated]`

@@ -17,7 +17,7 @@ same commit, or ask. Never let the two silently disagree.
 
 ## Current state
 
-As of 2026-12-05, Phase 0 (T0.1 repo skeleton, T0.2 config loader),
+As of 2026-12-06, Phase 0 (T0.1 repo skeleton, T0.2 config loader),
 Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns), T2.1
 (single-asset risk), T2.3 (portfolio risk + `RiskSnapshot`), T2.4
 (backtest) and T2.5 (anomaly detection) are done, as is T2.2 (dashboard,
@@ -28,7 +28,8 @@ wiring, dashboard Run invoking the graph) are done, so Phase 3 is complete.
 Phase 4 is done: T4.1 (diagnostic tools, confirmed on real data by the
 user's `eval/diagnostics_check.py` runs), T4.2 (OpenRouter adapter, mocked
 HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
-(guardrail checks 1–3). Next is Phase 5 (T5.1). `tasks.md`
+(guardrail checks 1–3). In Phase 5, T5.1 (investigator subgraph, mocked
+LLM) is done. Next is T5.2. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
@@ -107,6 +108,13 @@ What's in place and expected by later tasks:
   (`content`, `parsed` JSON object or `None`, `model`, tokens, latency) or
   `None` after appending to `errors`. It never raises. In tests, pass `post=`
   a fake and `sleep=` a no-op (see `tests/test_llm.py`); never real HTTP.
+- **Investigator subgraph:** `riskpilot.graph.subgraph.build_investigator(cfg,
+  llm)` compiles the loop (design §12.0). Invoke it with a `Send`-style
+  payload and `config={"recursion_limit": ...}`; the final state's `result`
+  is the `InvestigationResult`. `tool_node` calls `diagnostics.call_tool`
+  through the module, so tests can spy on it. Tests use a scripted fake LLM
+  (`ScriptedLLM` in `tests/test_investigator.py`). T5.2 wraps the subgraph in
+  the `investigate` node.
 - **Model and key live in `.env`** (gitignored): `OPENROUTER_API_KEY` and
   `OPENROUTER_MODEL`, which overrides `llm.model` (still `null` in config).
   Never print the key. Every real API call still needs the user's go-ahead.

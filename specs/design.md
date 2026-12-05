@@ -592,14 +592,19 @@ class InvestigationState(TypedDict, total=False):
     hypothesis_trace: Annotated[list[tuple[str, str]], operator.add]
                                       # (hypothesis, confidence) after each
                                       # LLM turn; source of changed_hypothesis
+    reasoning: Optional[str]          # the latest LLM turn's reasoning
+    model: Optional[str]              # the model the LLM reported, latest turn
+    error: Optional[str]              # why the LLM half failed (no response,
+                                      # unusable reply) → terminated_by="error"
 
     # terminal
     result: Optional[InvestigationResult]
 ```
 
-`called_signatures` holds `f"{tool}:{sorted(args)}"` hashes. Before dispatch,
-the tool node checks whether a signature has already appeared twice; if so it
-returns a note saying the call was already made rather than re-running it.
+`called_signatures` holds `f"{tool}:{sorted(args.items())}"` strings, one per
+call actually run. Before dispatch, the tool node checks whether a signature
+has already appeared `repeat_call_limit` (2) times; if so it returns a note
+saying the call was already made rather than re-running it.
 Repeating an identical call is the clearest symptom of a stuck loop, and
 answering it with the same result is what keeps it stuck.
 
@@ -1572,39 +1577,40 @@ values (floats, ints, bools, ISO date strings, lists), so it goes to
 
 #### The loop
 
-```python
-def investigator_node(state: InvestigationState) -> dict:
-    if state["iteration"] >= MAX_ITERATIONS:
-        return {"result": _conclude_from_evidence(
-            state, terminated_by="iteration_cap")}
+As built (T5.1, `graph/subgraph.py`). Nodes take `(state, cfg, llm)`;
+`build_investigator(cfg, llm)` binds them with `functools.partial`, and `llm`
+is anything with `LLMClient.call`'s shape (tests pass a scripted fake).
+`MAX_ITERATIONS` is `investigator.max_iterations`, the repeat limit
+`investigator.repeat_call_limit`.
 
-    response = llm.call(
-        prompt=INVESTIGATOR_PROMPT.format(
-            ticker=state["ticker"],
-            trigger=state["trigger"],
-            evidence=_format_evidence(state["evidence"]),
-            iteration=state["iteration"],
-            remaining=MAX_ITERATIONS - state["iteration"],
-            tools=TOOL_SCHEMA,
-        ),
-        response_format="json_object",
-    )
+```python
+def investigator_node(state, cfg, llm) -> dict:
+    if state["iteration"] >= MAX_ITERATIONS:
+        return {"pending_tool": None, "pending_args": None}   # → conclude,
+                                                    # no LLM call at the cap
+    response = llm.call(render_prompt(state), stage="investigator",
+                        errors=errors)
     # {"action": "call_tool"|"conclude", "tool": .., "args": {..},
     #  "working_hypothesis": .., "working_confidence": .., "reasoning": ..}
-    # _parse also appends (working_hypothesis, working_confidence) to
-    # hypothesis_trace.
-    return _parse(response)
+    # No response, a reply that isn't a JSON object, or an action that is
+    # neither → {"error": ..., "pending_tool": None}: the investigation ends
+    # with terminated_by="error". Otherwise the turn appends
+    # (hypothesis, confidence) to hypothesis_trace and records reasoning and
+    # model. "conclude" clears pending_tool; "call_tool" sets pending_tool /
+    # pending_args to what was sent, unchecked: an unknown tool or bad args
+    # is call_tool's to report, as evidence (§17).
 
 
-def tool_node(state: InvestigationState) -> dict:
-    sig = f"{state['pending_tool']}:{sorted(state['pending_args'].items())}"
-    if state["called_signatures"].count(sig) >= 2:
+def tool_node(state, cfg) -> dict:
+    sig = call_signature(state["pending_tool"], state["pending_args"])
+    if state["called_signatures"].count(sig) >= REPEAT_CALL_LIMIT:
         return {"evidence": [ToolCall(
             tool=state["pending_tool"], args=state["pending_args"],
-            result_summary="Already called twice with these arguments. "
-                           "Use different arguments or conclude.",
-            result_values={}, changed_hypothesis=None, error="repeat_call")],
-            "iteration": state["iteration"] + 1}
+            result_summary="Already called 2× with these arguments; not run "
+                           "again. Use different arguments or conclude.",
+            result_values={"error": "repeat_call", "message": ...},
+            changed_hypothesis=None, error="repeat_call")],
+            "iteration": state["iteration"] + 1}   # a refusal costs a turn
 
     # call_tool checks the LLM's args and injects panel/returns/backtest/
     # peers/benchmark from state; it never raises.
@@ -1616,18 +1622,27 @@ def tool_node(state: InvestigationState) -> dict:
             "iteration": state["iteration"] + 1}
 
 
-def _label_efficiency(evidence, trace) -> list[ToolCall]:
+def label_efficiency(evidence, trace) -> list[ToolCall]:
     # trace[i] = (hypothesis, confidence) after LLM turn i. evidence[i] was
     # requested in turn i and its result is first seen in turn i+1.
     return [replace(call, changed_hypothesis=(trace[i + 1] != trace[i])
                     if i + 1 < len(trace) else None)
             for i, call in enumerate(evidence)]
-# Called once when building InvestigationResult (both the concluded and
-# the iteration_cap paths).
 
 
-def investigation_router(state) -> str:
+def conclude_node(state, cfg, llm) -> dict:
+    # Builds InvestigationResult on EVERY path, calling label_efficiency once.
+    #   error set               → "error", inconclusive / low
+    #   iteration >= MAX        → "iteration_cap", the latest working
+    #                             hypothesis (held before the last result)
+    #   otherwise               → "concluded", the LLM's conclusion
+    # A label outside the schema becomes inconclusive / low, with a note in
+    # reasoning. n_iterations = iteration (tool turns, refusals included).
+
+
+def investigation_router(state, cfg) -> str:
     if state.get("result"):                    return END
+    if state.get("pending_tool") is None:      return "conclude"
     if state["iteration"] >= MAX_ITERATIONS:   return "conclude"
     return "tools"
 ```
@@ -1635,16 +1650,21 @@ def investigation_router(state) -> str:
 Wire it:
 ```python
 sub = StateGraph(InvestigationState)
-sub.add_node("investigator", investigator_node)
-sub.add_node("tools", tool_node)
-sub.add_node("conclude", conclude_node)
+sub.add_node("investigator", partial(investigator_node, cfg=cfg, llm=llm))
+sub.add_node("tools", partial(tool_node, cfg=cfg))
+sub.add_node("conclude", partial(conclude_node, cfg=cfg, llm=llm))
 sub.set_entry_point("investigator")
-sub.add_conditional_edges("investigator", investigation_router,
+sub.add_conditional_edges("investigator", partial(investigation_router, cfg=cfg),
                           {"tools": "tools", "conclude": "conclude", END: END})
 sub.add_edge("tools", "investigator")        # ← THE CYCLE
 sub.add_edge("conclude", END)
 investigator_graph = sub.compile(checkpointer=checkpointer)
 ```
+
+A capped run takes 14 graph steps (7 investigator, 6 tools, 1 conclude),
+inside `recursion_limit` 25. Until T5.3 the prompt is a minimal inline
+template in `graph/subgraph.py` (`render_prompt`); T5.3 moves it to
+`prompts/investigator.txt` and adds the timeout and the log.
 
 #### Runtime fan-out
 
@@ -1776,7 +1796,7 @@ full evidence chain, hypothesis, confidence, `n_iterations`, `terminated_by`,
 and per-call `changed_hypothesis`. Tool-call efficiency, hypothesis
 distribution, and inconclusive rate (§14.3) are all computed from this log.
 
-`changed_hypothesis` is assigned retroactively by `_label_efficiency`, not in
+`changed_hypothesis` is assigned retroactively by `label_efficiency`, not in
 `tool_node`. When the tool runs, the LLM hasn't read its result, so there is
 nothing yet to compare. Efficiency is computed over calls with a non-`None`
 label. The final call before an iteration cap is never read, and counting it

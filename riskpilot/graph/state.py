@@ -100,13 +100,19 @@ class InvestigationState(TypedDict, total=False):
     iteration: int
     called_signatures: Annotated[list[str], operator.add]  # no-repeat guard
     pending_tool: Optional[str]  # set by investigator_node, consumed by
-    pending_args: Optional[dict]  # tool_node
+    pending_args: Optional[dict]  # tool_node. None = no tool this turn: the
+    # router goes to conclude. Must be declared: LangGraph only keeps
+    # updates to keys in the schema
 
     # working hypothesis, updated each turn (the efficiency metric's source)
     working_hypothesis: Optional[str]
     working_confidence: Optional[str]
     hypothesis_trace: Annotated[list[tuple[str, str]], operator.add]
     # (hypothesis, confidence) after each LLM turn; source of changed_hypothesis
+    reasoning: Optional[str]  # the latest LLM turn's reasoning
+    model: Optional[str]  # the model the LLM reported for its latest turn
+    error: Optional[str]  # why the LLM half failed (no response, unusable
+    # JSON); conclude_node then sets terminated_by="error"
 
     # terminal
     result: Optional[InvestigationResult]
