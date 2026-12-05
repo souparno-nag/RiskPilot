@@ -201,22 +201,28 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] `anomaly_method_router` — two outputs, `"zscore"` (near-normal or low sample) and `"both"` (fat tails or miscalibrated); must **not** branch on `inconclusive`
 - [ ] `fat_tail_kurtosis` tuned on the eval set so the router actually splits cases
   > Waiting on `eval/cases.yaml` (T7.2); tune it there and report the branch split (§11.2). Early read on cached real data (2026-12-05): the max holding excess kurtosis over 504-day windows ending monthly 2016–2026 (127 overlapping windows) has a median of 10.7. On kurtosis alone, 6.0 → 75% `"both"`, 10 → 57%, 12 → 30%. Miscalibration only adds to `"both"`, so 6.0 is likely near or over the ~85% guard on a high-vol-heavy eval set.
+  > T3.2 sweep (113 month-end dates, 2017-06 to 2026-10): the router chose `"both"` on 111 (98%). Kurtosis alone accounted for ~75% of windows, so most of the rest comes from `"miscalibrated"` backtests: Christoffersen flags clustering even in calm windows (4 of 5 holdings on 2017-06-30). Tuning `fat_tail_kurtosis` alone may not bring the split under 85%.
 - [x] Tests: `test_router_low_sample`, `test_router_near_normal_zscore`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`
   > In `tests/test_routers.py`. The low-sample cutoff is `min_observations` (250) from config rather than a literal (design §11.2).
 
-> Next: T3.1 is done except `fat_tail_kurtosis` tuning, which needs the eval set (T7.2). T3.2 can start.
+> Next: T3.1 is done except `fat_tail_kurtosis` tuning, which needs the eval set (T7.2).
 
 ### T3.2 Escalation router ⭐
-- [~] Three eligibility paths (Design §11.3):
+- [x] Three eligibility paths (Design §11.3):
   - (a) `severity=="high"` and `agreement in ("both","zscore_only")`, observed within `recency_window_days`
   - (b) `iforest_only` with isolation score in the bottom 0.5 percentile, observed within `recency_window_days`
   - (c) `status=="miscalibrated"` AND `n_breaches > 1.5 × expected`
-- [ ] Priority: corroborated anomaly → `high`; anomaly alone → `medium`; backtest alone → `low`
-- [ ] Cap at `max_investigations`, ties broken by severity then |score|
-- [ ] Ranking runs in a `select_escalations` **node** that writes `escalations` + `escalated_tickers`; the `escalation_router` edge only reads them (edges can't write state)
-- [ ] Tests: `test_escalation_iforest_extreme_path`, `test_escalation_iforest_routine_does_not`, `test_escalation_anomaly_alone_suffices`, `test_escalation_backtest_alone_suffices`, `test_escalation_priority_ordering`, `test_escalation_respects_max`, `test_escalation_ignores_old_anomalies`, `test_context_ticker_cannot_escalate`
+- [x] Priority: corroborated anomaly → `high`; anomaly alone → `medium`; backtest alone → `low`
+- [x] Cap at `max_investigations`, ties broken by severity then |score|
+- [x] Ranking runs in a `select_escalations` **node** that writes `escalations` + `escalated_tickers`; the `escalation_router` edge only reads them (edges can't write state)
+  > Logic is pure in `core/escalation.py`, and the node is in `graph/nodes.py`. The node merges the raw `anomalies` reducer itself (`merge_anomalies` isn't idempotent). Recency counts back over the returns index. `escalation_router` itself (the `Send` edge) is T5.2. Design §7 and §11.3 updated.
+- [x] Tests: `test_escalation_iforest_extreme_path`, `test_escalation_iforest_routine_does_not`, `test_escalation_anomaly_alone_suffices`, `test_escalation_backtest_alone_suffices`, `test_escalation_priority_ordering`, `test_escalation_respects_max`, `test_escalation_ignores_old_anomalies`, `test_context_ticker_cannot_escalate`
+  > In `tests/test_escalation.py`, plus `test_escalation_pvalue_alone_does_not` (§15) and supporting tests: clustering corroborates, the node merges raw records, path (a) outranks (b), (b) needs forest scores, and recency is counted in trading days.
 
 **Done when:** running against a known-turbulent window (Mar 2020) escalates at least one ticker, and a calm window escalates none or few.
+
+> Done-when checked 2026-12-05 with `eval/escalation_check.py` (real data via `fetch_panel`, served from cache). **2020-03-20**: 5 eligible, by path (a) 4 (NVDA, JPM, MSFT, AAPL, all `both` and corroborated → `high`), (b) 0, (c) 1 (XOM, `low`). 3 dispatched: NVDA, JPM, MSFT. **2017-06-30**: 0 eligible, 0 dispatched (no anomaly in the 5-day recency window, and no breach excess). A wider sweep over 113 month-end dates (2017-06 to 2026-10): ≥1 dispatched on 48% of dates. Path (a) fires on 24 dates, (b) on 1, (c) on 33.
+> Open question for the user (design §11.3): path (b) only sees `iforest_only` records, so an extreme-forest-tail day that z-score also flags at 3 < |z| ≤ 3.5 merges as `both`/`medium` and takes neither path. This happened on 3 of the 21 extreme forest days in the sweep; 2 of those holdings had no other path. Rule left as specified.
 
 > ⚠️ **Verify escalation actually fires before building anything downstream.** The Investigator is the centerpiece; if this gate is too tight, it never runs and the ablation measures nothing. Both prior versions of this rule were structurally near-dormant.
 

@@ -265,6 +265,7 @@ riskpilot/
 │   │   ├── risk.py             # VaR, volatility, covariance
 │   │   ├── backtest.py         # breach counting, Kupiec
 │   │   ├── anomaly.py          # z-score + isolation forest
+│   │   ├── escalation.py       # §11.3 eligibility, priority, ranking
 │   │   ├── diagnostics.py      # the 8 investigator tools (pure fns)
 │   │   └── guardrail.py        # claim + evidence-chain verification
 │   ├── agents/
@@ -1282,6 +1283,40 @@ p-value dispatch an investigation would import its noise.
 **Tune against the eval set.** If fewer than ~5 of the 18 eval cases escalate,
 the thresholds are too tight and the ablation study (§14.3) measures nothing.
 Report the escalation rate and where the parameters landed.
+
+**Implementation decisions (T3.2):**
+- *Where it lives:* eligibility, priority and ranking are pure functions in
+  `core/escalation.py` (thresholds passed in, no config import). The
+  `select_escalations` node in `graph/nodes.py` calls them and writes
+  `escalations` + `escalated_tickers`. `escalation_router` (the `Send`
+  edge, T5.2) only reads them.
+- *Input:* `state["anomalies"]` holds raw detector output (the reducer), and
+  `merge_anomalies` isn't idempotent, so the node merges it before
+  checking eligibility. Only `portfolio_tickers` are considered.
+- *Recency:* `nth_trading_day_back` is `recency_cutoff(returns.index, N)`,
+  the first of the last N rows of the returns index. That index is the data's
+  own trading calendar, so holidays are skipped. A live run before the close
+  counts back from the last completed session.
+- *Path (b) threshold:* `np.quantile(scores, iforest_escalation_percentile)`,
+  where the percentile is a fraction. Path (a) uses the strongest recent
+  qualifying record, and path (b) uses the lowest-scoring one.
+- *Ranking:* priority, then the triggering anomaly's severity (path (c) has
+  none and ranks last), then strength (|z|; −score for the forest; for path
+  (c) `n_breaches / expected_breaches`), then portfolio order.
+- *`trigger`* holds `path` ("a"/"b"/"c"), `anomaly` (the record, or None),
+  `backtest`, `recent_since`, `corroborated`, and for path (b)
+  `iforest_threshold`.
+- *Real data (2026-12-05, `eval/escalation_check.py`):* on 2020-03-20, 5
+  holdings are eligible (4 by path (a), 1 by (c)) and 3 are dispatched. On
+  2017-06-30, none are eligible. Across 113 month-end dates (2017-06 to
+  2026-10), 48% dispatch at least one holding. Path (a) fires on 24 dates,
+  (b) on 1, and (c) on 33. Path (b) is rare because the forest's extreme
+  days are nearly always z-score days too, so they merge as `both` and go
+  through path (a). Gap, not yet decided: a `both` record with 3 < |z| ≤ 3.5
+  (low, promoted only to medium) can't take path (a) or path (b), even when
+  its isolation score is in the 0.5% tail. This happened on 3 of
+  the 21 extreme forest days in that sweep, and 2 of those holdings had no
+  other path.
 
 ## 12. LLM agents
 

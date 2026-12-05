@@ -7,11 +7,13 @@ Like the routers, nodes that need config take it as a second argument;
 from __future__ import annotations
 
 from riskpilot.adapters.config_loader import RiskPilotConfig
+from riskpilot.core import escalation
+from riskpilot.core.anomaly import merge_anomalies
 from riskpilot.core.returns import InsufficientHistoryError
 from riskpilot.graph.routers import missing_holdings
 from riskpilot.graph.state import RiskPilotState
 
-__all__ = ["abort_run"]
+__all__ = ["abort_run", "select_escalations"]
 
 
 def abort_run(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
@@ -29,3 +31,29 @@ def abort_run(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
     return {
         "errors": [str(InsufficientHistoryError(missing, cfg.thresholds.min_observations, reasons))]
     }
+
+
+def select_escalations(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
+    """Rank eligible holdings and write ``escalations`` + ``escalated_tickers`` (§11.3).
+
+    A node, not the edge: a conditional edge can't write state, and the
+    writer prompt needs ``escalated_tickers``. ``escalation_router`` (T5.2)
+    only reads what this writes.
+
+    ``state["anomalies"]`` is the reducer's raw detector output, which is
+    what `merge_anomalies` expects (it is not idempotent), so it is merged
+    here. Recency counts back over the returns index, the data's own trading
+    calendar.
+    """
+    esc = cfg.thresholds.escalation
+    ranked = escalation.select_escalations(
+        merge_anomalies(state.get("anomalies") or []),
+        state.get("backtest") or {},
+        state.get("iforest_scores"),
+        cfg.portfolio_tickers,
+        recent_since=escalation.recency_cutoff(state["returns"].index, esc.recency_window_days),
+        iforest_percentile=esc.iforest_escalation_percentile,
+        breach_excess_multiple=esc.breach_excess_multiple,
+        max_investigations=esc.max_investigations,
+    )
+    return {"escalations": ranked, "escalated_tickers": [e.ticker for e in ranked]}

@@ -23,7 +23,8 @@ Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns), T2.1
 (backtest) and T2.5 (anomaly detection) are done, as is T2.2 (dashboard,
 confirmed by the user's `streamlit run`), so Phase 2 is complete. T3.1
 (state and deterministic routers) is done except `fat_tail_kurtosis` tuning,
-which waits for the eval set (T7.2). Next is T3.2 (escalation router). `tasks.md` is authoritative: if this
+which waits for the eval set (T7.2). T3.2 (escalation) is done. Next is
+T3.3 (main graph wiring). `tasks.md` is authoritative: if this
 line disagrees with it, trust `tasks.md` and fix this line.
 
 What's in place and expected by later tasks:
@@ -72,6 +73,11 @@ What's in place and expected by later tasks:
   in `graph/nodes.py` take `(state, cfg)`. Bind `cfg` with
   `functools.partial` when wiring (design §11). `data_quality_router`'s
   `"abort"` goes to the `abort_run` node, which writes the error, then END.
+- **Escalation:** pure logic in `riskpilot.core.escalation`; the
+  `select_escalations` node merges the raw `anomalies` reducer itself and
+  writes `escalations` + `escalated_tickers`. The `Send`-based
+  `escalation_router` is T5.2. `eval/escalation_check.py` runs the
+  deterministic pipeline on real data for any `as_of`.
 - **Dashboard:** `app/dashboard.py` runs fetch → returns → snapshot on Run
   (no graph yet) and renders the snapshot. Tests use Streamlit's `AppTest`
   offline (`tests/test_dashboard.py`).
