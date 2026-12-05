@@ -207,7 +207,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Next: T3.1 is done except `fat_tail_kurtosis` tuning, which needs the eval set (T7.2). T3.2 can start.
 
 ### T3.2 Escalation router ⭐
-- [ ] Three eligibility paths (Design §11.3):
+- [~] Three eligibility paths (Design §11.3):
   - (a) `severity=="high"` and `agreement in ("both","zscore_only")`, observed within `recency_window_days`
   - (b) `iforest_only` with isolation score in the bottom 0.5 percentile, observed within `recency_window_days`
   - (c) `status=="miscalibrated"` AND `n_breaches > 1.5 × expected`
