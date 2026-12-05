@@ -41,6 +41,7 @@ __all__ = [
     "anomaly_method_router",
     "investigation_payload",
     "escalation_router",
+    "correction_router",
 ]
 
 FROZEN_FEED_DAYS = 5
@@ -199,3 +200,24 @@ def escalation_router(state: RiskPilotState, cfg: RiskPilotConfig) -> list[Send]
     if not escalated:
         return "write_commentary"
     return [Send("investigate", investigation_payload(e, state, cfg)) for e in escalated]
+
+
+# --------------------------------------------------------------------------
+# correction_router (§10.5 self-correction cycle, T6.4)
+# --------------------------------------------------------------------------
+
+
+def correction_router(state: RiskPilotState, cfg: RiskPilotConfig) -> str:
+    """The edge after ``guardrail_check``: back to the writer, or the end.
+
+    A failed check goes back to ``write_commentary`` (with the failed claims)
+    while ``correction_attempts`` is below ``max_corrections``. A passed
+    check, no check (no draft), or the cap reached ends the run; at the cap
+    the final text renders with the guardrail's flags. Deterministic.
+    """
+    report = state.get("guardrail")
+    if report is None or report.passed:
+        return "end"
+    if state.get("correction_attempts", 0) >= cfg.thresholds.max_corrections:
+        return "end"
+    return "write_commentary"

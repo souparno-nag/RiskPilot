@@ -106,6 +106,7 @@ class ThresholdsConfig:
     top_anomalies_per_asset: int
     direction_lag_days: int
     guardrail_rel_tol: float
+    max_corrections: int  # self-correction retries (§10.5, T6.4)
     escalation: EscalationConfig
     investigator: InvestigatorConfig
     cache: CacheConfig

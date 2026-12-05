@@ -53,6 +53,7 @@ __all__ = [
     "investigate",
     "unavailable_investigation",
     "write_commentary",
+    "after_writer",
     "ReviewLogger",
     "review_commentary",
     "guardrail_check",
@@ -360,22 +361,55 @@ def investigate(
 def write_commentary(state: RiskPilotState, cfg: RiskPilotConfig, llm: Any) -> dict:
     """Draft the commentary (§12.2) from the run's results: ``{"draft", "errors"}``.
 
-    Runs once, after every investigation (or straight after
-    ``select_escalations`` when nothing escalated). The writer sees each
-    investigation's hypothesis, confidence and evidence chain, never its
-    ``reasoning`` (`commentary.writer_data`). A failed call leaves
-    ``draft`` None with the reason in ``errors``: the numbers still render
-    (§17).
+    Runs once after every investigation (or straight after
+    ``select_escalations`` when nothing escalated), and again for each
+    self-correction round (T6.4). The writer sees each investigation's
+    hypothesis, confidence and evidence chain, never its ``reasoning``
+    (`commentary.writer_data`). A failed first call leaves ``draft`` None
+    with the reason in ``errors``: the numbers still render (§17).
+
+    **Correction round.** A failed ``guardrail`` in state means
+    ``correction_router`` sent the run back here. The node counts the round
+    in ``correction_attempts`` and gives the writer its previous text (the
+    final text that failed, reviewer revisions included) with every failed
+    claim and the reason (`commentary.correction_from`). If that call fails,
+    the node sets ``correction_failed`` and leaves ``draft``, ``review``,
+    ``final_commentary`` and ``guardrail`` as they were, so the run ends on
+    the last checked text, flagged, instead of losing it.
     """
+    th = cfg.thresholds
+    report = state.get("guardrail")
+    correction = None
+    update: dict[str, Any] = {}
+    if report is not None and not report.passed and state.get("final_commentary"):
+        attempt = state.get("correction_attempts", 0) + 1
+        correction = commentary.correction_from(
+            report,
+            state["final_commentary"],
+            list(state["snapshot"].per_asset),
+            attempt=attempt,
+            max_attempts=th.max_corrections,
+        )
+        update["correction_attempts"] = attempt
     errors: list[str] = []
     draft = commentary.write_commentary(
         llm,
         _writer_data(state, cfg),
         investigations=state.get("investigations") or [],
-        direction_lag_days=cfg.thresholds.direction_lag_days,
+        direction_lag_days=th.direction_lag_days,
         errors=errors,
+        correction=correction,
     )
-    return {"draft": draft, "errors": errors}
+    if correction is not None and draft is None:
+        reason = f"correction {correction.attempt} produced no draft; the last checked text renders flagged"
+        return {**update, "errors": [*errors, f"commentary: {reason}"], "correction_failed": reason}
+    return {**update, "draft": draft, "errors": errors}
+
+
+def after_writer(state: RiskPilotState) -> str:
+    """The edge after ``write_commentary``: END if a correction round's
+    writer call failed (the last checked text stands), else the reviewer."""
+    return "end" if state.get("correction_failed") else "review_commentary"
 
 
 def _writer_data(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
@@ -442,5 +476,6 @@ def guardrail_check(state: RiskPilotState, cfg: RiskPilotConfig, log: ReviewLogg
             review=review,
             draft_guardrail=draft_report,
             final_guardrail=report,
+            extra={"correction_attempt": state.get("correction_attempts", 0)},
         )
     return {"final_commentary": final, "guardrail": report}

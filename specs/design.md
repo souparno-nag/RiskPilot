@@ -550,7 +550,11 @@ class RiskPilotState(TypedDict, total=False):
                                       # with the reviewer's revisions or
                                       # added observation (§12.3, T6.3)
     guardrail: Optional[GuardrailReport]  # checks final_commentary
-    correction_attempts: int          # self-correction loop guard, max 2
+    correction_attempts: int          # self-correction rounds run; the cap
+                                      # is max_corrections in config (2)
+    correction_failed: Optional[str]  # a correction round's writer call
+                                      # failed: the run ends on the last
+                                      # checked text, flagged (T6.4)
 
     # diagnostics
     errors: Annotated[list[str], operator.add]
@@ -1283,6 +1287,30 @@ passed = (no unverified numbers) and (no attribution errors)
 On failure, the self-correction cycle returns the specific failed claims to the
 writer (max 2 retries) before rendering with flags.
 
+**Self-correction cycle, as built (T6.4).** `correction_router` (in
+`graph/routers.py`, deterministic) follows `guardrail_check`:
+- the check passed, or there was nothing to check → END;
+- it failed with `correction_attempts` below `max_corrections` (config, 2)
+  → back to `write_commentary`;
+- it failed at the cap → END, and the final text renders with the
+  guardrail's flags.
+
+The writer node knows a correction round by the failed `guardrail` in state.
+It increments `correction_attempts` and passes `commentary.correction_from(...)`
+to the writer. That carries the writer's sections of the text that failed
+(reviewer revisions included) and one line per failed claim: section,
+sentence, status and reason. The reason is the claim's `note` (checks 4–5)
+or a description built from its fields (checks 1–3, `describe_failure`). A
+failure inside the reviewer's `added_observation` isn't sent back, because
+the new draft is reviewed afresh. The prompt asks for the commentary
+rewritten with every listed claim fixed or removed, and every other sentence
+kept. Each round is writer + reviewer + guardrail, so the worst case adds
+4 LLM calls (requirements §4.6a, §17.1). If a correction round's writer call
+fails, the node sets `correction_failed` and leaves `draft`, `review`,
+`final_commentary` and `guardrail` alone. `after_writer` then ends the run
+on the last checked text, still flagged, instead of losing it. The review
+log gets one line per round, with `correction_attempt`.
+
 ## 11. Router logic (`graph/routers.py`)
 
 Routers are pure functions of `(state, cfg)`: no LLM, no I/O, no state
@@ -1850,8 +1878,9 @@ reducer, so N parallel branches merge cleanly.
 (an `LLMClient`, or a fake in tests) the edge after `select_escalations` is
 `escalation_router`. Since T6.1 both `investigate` and the no-escalation
 branch go to `write_commentary`. Since T6.3 the run continues
-`write_commentary → review_commentary → guardrail_check → END`; T6.4 adds
-the edge from a failed check back to the writer. Every `Send` branch
+`write_commentary → review_commentary → guardrail_check`, and since T6.4
+`correction_router` sends a failed check back to `write_commentary` (at most
+`max_corrections` times) or ends the run (§10.5). Every `Send` branch
 finishes in the same step, so the writer runs once, after all of them.
 `build_graph`/`run` take `review_log=` (a `ReviewLog` in real runs). With `llm=None`, the default, the graph ends after
 `select_escalations` with `escalations` written and no investigations. So
@@ -2477,6 +2506,8 @@ flattering one.
 | `test_evidence_chain_ordering` | Evidence log preserves call order under the reducer |
 | `test_changed_hypothesis_labels` | Scripted mock whose hypothesis changes only after call 2 → call 2 labelled `True`, others `False`; final call before the cap labelled `None` |
 | `test_self_correction_max_retries` | Guardrail failing forever → exactly 2 retries, then renders flagged |
+| `test_failed_correction_keeps_the_flagged_text` | A correction round whose writer call fails ends the run on the last checked text, flagged |
+| `test_feedback_names_each_failed_claim` | Each failed claim goes back with its section, sentence and reason; the reviewer's observation doesn't |
 | `test_router_low_sample` | n < 250 → `"zscore"` |
 | `test_router_near_normal_zscore` | n ≥ 250, kurtosis below `fat_tail_kurtosis`, nothing miscalibrated → `"zscore"` |
 | `test_router_miscalibrated` | Any `"miscalibrated"` ticker → `"both"` |
@@ -2563,6 +2594,7 @@ top_anomalies_per_asset: 3
 direction_lag_days: 20           # snapshot `change` is measured over this
 
 guardrail_rel_tol: 0.01
+max_corrections: 2               # self-correction rounds, then render flagged (T6.4)
 
 escalation:
   recency_window_days: 5                 # paths (a)/(b) only see anomalies

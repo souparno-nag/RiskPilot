@@ -23,6 +23,8 @@ top_anomalies_per_asset: 3
 direction_lag_days: 20           # snapshot `change` is measured over this
 
 guardrail_rel_tol: 0.01
+max_corrections: 2               # guardrail failed → back to the writer
+                                 # at most this often, then render flagged
 
 escalation:
   recency_window_days: 5                 # paths (a)/(b) only see anomalies

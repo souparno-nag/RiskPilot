@@ -78,7 +78,10 @@ class RiskPilotState(TypedDict, total=False):
     final_commentary: Optional[dict[str, str]]  # what renders: the draft with
     # the reviewer's revisions or added observation (reviewer.final_sections)
     guardrail: Optional[GuardrailReport]  # checks final_commentary
-    correction_attempts: int  # self-correction loop guard, max 2
+    correction_attempts: int  # self-correction rounds run (T6.4); the
+    # cap is max_corrections in config (2)
+    correction_failed: Optional[str]  # a correction round's writer call
+    # failed: the run ends on the last checked text, flagged
 
     # diagnostics
     errors: Annotated[list[str], operator.add]

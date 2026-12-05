@@ -124,10 +124,20 @@ class TickerLLM:
 
 
 def commentary_reply(prompt: str) -> dict:
-    """A usable writer reply: each investigated ticker states its hypothesis."""
-    tickers = re.search(r"The per_asset keys must be exactly: (.+)\.", prompt).group(1).split(", ")
-    found = dict(re.findall(r"(\w+) \(([^)]+)\)", prompt.split("INVESTIGATED:")[1].splitlines()[0]))
-    per_asset = {t: f"{t}: the investigation found the move {found[t]}." if t in found else f"{t}." for t in tickers}
+    """A writer reply that passes the guardrail: each investigated ticker states
+    its hypothesis and cites its recompute_vol ratio (a figure only a tool returned)."""
+    data = json.loads(prompt.split("\nDATA\n", 1)[1].split("\n\nESCALATED:")[0])
+    per_asset = {}
+    for t, a in data["per_asset"].items():
+        inv = a.get("investigation")
+        if inv and not inv["evidence"]:
+            per_asset[t] = f"{t}: the investigation was inconclusive."
+        elif inv:
+            ratio = inv["evidence"][0]["result"]["ratio_20d"]
+            per_asset[t] = (f"{t}: the investigation found the move {inv['hypothesis']}, "
+                            f"with 20-day volatility at {ratio}x its baseline.")  # fmt: skip
+        else:
+            per_asset[t] = f"{t}."
     return {"portfolio_summary": "Portfolio.", "per_asset": per_asset}
 
 

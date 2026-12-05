@@ -8,15 +8,18 @@
                                                        └─ zscore ∥ iforest
     → merge_anomalies → select_escalations ─escalation_router─┬─ none ──────────────────┐
                                                               └─ Send ×N → investigate ─┴→ write_commentary
-    → review_commentary → guardrail_check → END
+    → review_commentary → guardrail_check ─correction_router─┬─ passed / cap reached → END
+           ▲                                                └─ failed → write_commentary (again)
+           └─ (after_writer: a failed correction call → END)
 
 ``investigate`` (one per escalated ticker, in parallel) and the commentary
 stages (once, after all of them) run only when `build_graph` is given an
 ``llm``. Without one the run ends after ``select_escalations`` with
 ``escalations`` written and no investigations, so nothing here makes a paid
 call unless asked to. ``guardrail_check`` checks the final text (draft plus
-the reviewer's changes); the self-correction cycle back to the writer is
-T6.4.
+the reviewer's changes). On a failure ``correction_router`` sends the run
+back to the writer with the failed claims, at most ``max_corrections`` (2)
+times; after that the text renders flagged (§10.5, T6.4).
 
 Headless run (real data through yfinance and the parquet cache)::
 
@@ -41,6 +44,7 @@ from riskpilot.graph import nodes
 from riskpilot.graph.routers import (
     anomaly_method_router,
     data_quality_router,
+    correction_router,
     escalation_router,
 )
 from riskpilot.graph.state import RiskPilotState
@@ -124,9 +128,16 @@ def build_graph(
         g.add_conditional_edges("select_escalations", router, ["investigate", "write_commentary"])
         # Every Send branch finishes in the same step, so the writer runs once, after all of them.
         g.add_edge("investigate", "write_commentary")
-        g.add_edge("write_commentary", "review_commentary")
+        g.add_conditional_edges(
+            "write_commentary", nodes.after_writer, {"review_commentary": "review_commentary", "end": END}
+        )
         g.add_edge("review_commentary", "guardrail_check")
-        g.add_edge("guardrail_check", END)  # T6.4: failed → back to the writer
+        # The self-correction cycle: a failed check goes back to the writer, up to max_corrections.
+        g.add_conditional_edges(
+            "guardrail_check",
+            partial(correction_router, cfg=cfg),
+            {"write_commentary": "write_commentary", "end": END},
+        )
     return g.compile()
 
 
@@ -143,6 +154,7 @@ def initial_state(cfg: RiskPilotConfig, as_of: dt.date | None = None) -> RiskPil
         "as_of": as_of or cfg.portfolio.as_of,
         "anomalies": [],
         "investigations": [],
+        "correction_attempts": 0,
         "errors": [],
     }
 
@@ -267,7 +279,9 @@ def format_result(state: RiskPilotState) -> str:
         review = state.get("review")
         verdict = "no review" if review is None else review.verdict + (" (inconclusive)" if review.inconclusive else "")
         report = state.get("guardrail")
-        check = "not run" if report is None else ("passed" if report.passed else "FAILED")
+        check = "not run" if report is None else ("passed" if report.passed else "FAILED, rendered flagged")
+        if state.get("correction_attempts"):
+            check += f", after {state['correction_attempts']} correction(s)"
         out += ["", f"Commentary ({draft.model}; reviewer: {verdict}; guardrail: {check})"]
         final = state.get("final_commentary") or {"portfolio_summary": draft.portfolio_summary, **draft.per_asset}
         out += [f"  {k}: {text}" for k, text in final.items()]

@@ -34,6 +34,7 @@ import json
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -42,13 +43,18 @@ from riskpilot.core.guardrail import stated_hypotheses
 from riskpilot.models import (
     AnomalyRecord,
     BacktestResult,
+    Claim,
     CommentaryDraft,
+    GuardrailReport,
     InvestigationResult,
     RiskSnapshot,
 )
 
 __all__ = [
+    "Correction",
     "MAX_ATTEMPTS",
+    "correction_from",
+    "describe_failure",
     "PROMPT_PATH",
     "STAGE",
     "parse_reply",
@@ -238,6 +244,90 @@ def writer_data(
 
 
 # --------------------------------------------------------------------------
+# Self-correction (T6.4, design §10.5): the failed claims, back to the writer
+# --------------------------------------------------------------------------
+
+
+def _figure(v: float) -> str:
+    return f"{v:.4g} ({v:.2%})" if abs(v) < 10 else f"{v:g}"
+
+
+def describe_failure(c: Claim) -> str:
+    """Why a claim failed, in words the writer can act on. Checks 4-5 carry
+    a ``note``; checks 1-3 are described from the claim's fields."""
+    who = c.asset or "the portfolio"
+    if c.note:
+        return c.note
+    if c.status == "unverified_number":
+        what = f" as {who}'s {c.metric}" if c.metric else ""
+        return f"the figure {_figure(c.parsed_value)} is not in DATA{what}: quote the DATA figure or remove it"
+    if c.status == "wrong_asset":
+        return (
+            f"the figure {_figure(c.parsed_value)} is {c.matched_field}, not {who}'s"
+            f"{' ' + c.metric if c.metric else ''}: quote {who}'s own figure"
+        )
+    if c.status == "wrong_direction":
+        said = "rose" if c.stated_direction == "up" else "fell"
+        return f"says {c.metric} {said}, but {c.matched_field} has the opposite sign"
+    return c.status
+
+
+@dataclass(frozen=True)
+class Correction:
+    """One self-correction round: the writer's previous text and what failed."""
+
+    attempt: int  # 1-based
+    max_attempts: int
+    previous: dict[str, str]  # the writer's sections of the text that failed
+    failures: tuple[str, ...]  # one line per failed claim in those sections
+
+    def render(self) -> str:
+        failures = "\n".join(f"- {f}" for f in self.failures) or (
+            "- none in your sections: only the reviewer's added observation failed. "
+            "Return your commentary unchanged."
+        )
+        return (
+            f"\nCORRECTION {self.attempt} of {self.max_attempts}\n"
+            "Your previous commentary failed an automatic fact check against DATA. Each\n"
+            "failed claim is listed below with the reason. Rewrite the commentary: fix\n"
+            "every failed claim by quoting the correct figure from DATA, correcting the\n"
+            "direction, or removing the claim. Keep every sentence that is not listed.\n"
+            "\nPREVIOUS COMMENTARY (section name → text)\n"
+            f"{json.dumps(self.previous, indent=2, ensure_ascii=False)}\n"
+            f"\nFAILED CLAIMS\n{failures}\n"
+        )
+
+
+def correction_from(
+    report: GuardrailReport,
+    final: Mapping[str, str],
+    tickers: Sequence[str],
+    *,
+    attempt: int,
+    max_attempts: int,
+) -> Correction:
+    """The correction for a failed ``report`` on the ``final`` text.
+
+    Only the writer's sections go back (``portfolio_summary`` and the
+    holdings, with any reviewer revisions in them); a failure in the
+    reviewer's ``added_observation`` is left out, since the next draft is
+    reviewed afresh. Each failed claim appears once, with its section.
+    """
+    sections = {k: v for k, v in final.items() if k == "portfolio_summary" or k in tickers}
+    lines: list[str] = []
+    for c in report.claims:
+        if c.status == "verified":
+            continue
+        section = next((k for k, text in sections.items() if c.sentence in text), None)
+        if section is None:
+            continue  # the reviewer's observation
+        line = f'[{section}] "{c.sentence}": {c.status}: {describe_failure(c)}'
+        if line not in lines:
+            lines.append(line)
+    return Correction(attempt, max_attempts, sections, tuple(lines))
+
+
+# --------------------------------------------------------------------------
 # Prompt and reply
 # --------------------------------------------------------------------------
 
@@ -260,16 +350,25 @@ def prompt_values(data: dict) -> dict[str, str]:
     }
 
 
-def render_prompt(data: dict, *, direction_lag_days: int, problems: Sequence[str] = ()) -> str:
+def render_prompt(
+    data: dict,
+    *,
+    direction_lag_days: int,
+    problems: Sequence[str] = (),
+    correction: Correction | None = None,
+) -> str:
     """The writer prompt from ``prompts/commentary.txt``.
 
     One pass over the ``{name}`` placeholders, so the JSON braces in the
-    template and in DATA stay literal. ``problems`` (a rejected reply's)
-    are appended for the retry.
+    template and in DATA stay literal. A ``correction`` (T6.4) appends the
+    previous commentary and its failed claims. ``problems`` (a rejected
+    reply's) are appended for the retry.
     """
     values = {**prompt_values(data), "lag": str(direction_lag_days)}
     template = PROMPT_PATH.read_text(encoding="utf-8")
     prompt = _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+    if correction is not None:
+        prompt += correction.render()
     if problems:
         prompt += (
             "\nYOUR PREVIOUS REPLY WAS REJECTED:\n"
@@ -332,8 +431,12 @@ def write_commentary(
     investigations: Iterable[InvestigationResult] | Mapping[str, InvestigationResult] = (),
     direction_lag_days: int,
     errors: list[str] | None = None,
+    correction: Correction | None = None,
 ) -> CommentaryDraft | None:
-    """Draft the commentary: a `CommentaryDraft`, or ``None`` after adding to ``errors``."""
+    """Draft the commentary: a `CommentaryDraft`, or ``None`` after adding to ``errors``.
+
+    With a ``correction`` (T6.4) the prompt carries the previous commentary
+    and its failed claims, and the writer rewrites it."""
     errors = errors if errors is not None else []
     invs = dict(investigations) if isinstance(investigations, Mapping) else {
         i.ticker: i for i in investigations
@@ -344,7 +447,9 @@ def write_commentary(
     problems: list[str] = []
     prompt_tokens = completion_tokens = 0
     for _ in range(MAX_ATTEMPTS):
-        prompt = render_prompt(data, direction_lag_days=direction_lag_days, problems=problems)
+        prompt = render_prompt(
+            data, direction_lag_days=direction_lag_days, problems=problems, correction=correction
+        )
         response = llm.call(prompt, stage=STAGE, errors=errors)
         if response is None:
             break  # the adapter retried and reported it

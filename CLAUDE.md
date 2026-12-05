@@ -33,7 +33,8 @@ LLM), T5.2 (`Send` fan-out) and T5.3 (real LLM + prompt, three live smoke
 runs by the user) are done, so Phase 5 is complete. In Phase 6, T6.2 (guardrail
 checks 4–5) is done; T6.1 (commentary writer, one live smoke run by the
 user) is done too. T6.3 (reviewer) is built and tested with a fake LLM and
-waits on the user's live planted-error run. `tasks.md`
+waits on the user's live planted-error run. T6.4 (self-correction cycle) is
+done, tested with a fake writer and guardrail. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
@@ -94,8 +95,12 @@ What's in place and expected by later tasks:
   investigation_payload(...))` per escalation. `investigate` (in `nodes.py`)
   wraps the subgraph and returns only `investigations`. Both it and the
   no-escalation branch go to `write_commentary` (once per run), then
-  `review_commentary` → `guardrail_check` (on the final text) → END until
-  T6.4 adds the retry edge. Pass `review_log=ReviewLog()` in real runs.
+  `review_commentary` → `guardrail_check` (on the final text);
+  `correction_router` sends a failed check back to the writer with the
+  failed claims, at most `max_corrections` (2) times, then the text renders
+  flagged. Pass `review_log=ReviewLog()` in real runs. In tests, fake the
+  guardrail by patching `riskpilot.core.guardrail.verify_commentary` (see
+  `tests/test_correction.py`).
   With `llm=None` (the dashboard and headless
   run, for now) the graph ends after `select_escalations`. The merge node writes `merged_anomalies`
   (the `anomalies` reducer stays raw). Headless:

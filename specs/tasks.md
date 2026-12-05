@@ -399,9 +399,12 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Blocked: waiting for the user's go-ahead for the live harness: `.venv/bin/python eval/planted_errors.py --as-of 2020-03-20 --live` = 12 reviewer calls (10 planted + 2 controls), up to 24 if every reply is malformed and retried.
 
 ### T6.4 Self-correction cycle
-- [~] Guardrail failure → back to writer with the specific failed claims
-- [ ] Max 2 retries, then render flagged
-- [ ] Test: `test_self_correction_max_retries`
+- [x] Guardrail failure → back to writer with the specific failed claims
+- [x] Max 2 retries, then render flagged
+- [x] Test: `test_self_correction_max_retries`
+
+> Done: `test_self_correction_max_retries` passes. On the full graph (fake prices, a scripted writer and reviewer, and a fake guardrail that always fails), the run makes exactly 3 writer and 3 reviewer calls (1 + 2 retries), then ends with `correction_attempts == 2`, the guardrail failed and the final text present, shown as "FAILED, rendered flagged, after 2 correction(s)". Retries 1 and 2 carry "CORRECTION 1 of 2" / "2 of 2" and the failed claim. Breaking the router (one round too many, or never retrying) fails 6–7 of the 11 tests in `tests/test_correction.py`. 371 tests pass.
+> Built: `correction_router` (deterministic) after `guardrail_check`; the writer node's correction mode (`commentary.correction_from` / `describe_failure` / `Correction`); `after_writer` ends the run when a correction's writer call fails, keeping the last checked text flagged (`correction_failed`). `max_corrections: 2` is in config/thresholds.yaml. The review log gets one line per round (`correction_attempt`). Design §4, §9, §10.5, §15 and §16 updated. No real calls: the cycle hasn't run on the live model yet, and T6.3's live planted-error run is still waiting on the user.
 
 ---
 
