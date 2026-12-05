@@ -392,7 +392,9 @@ class AnomalyRecord:
     method: Literal["zscore", "iforest"]
     metric: str                # "vol_20d" | "return" | "multivariate"
     value: float
-    score: float               # z-value or -iforest score
+    score: float               # z-value, or sklearn score_samples (the
+                               # negated paper anomaly score): LOWER = more
+                               # anomalous, as §11.3 path (b) assumes
     severity: Literal["low", "medium", "high"]
     agreement: Literal["both", "zscore_only", "iforest_only"]
 
@@ -502,6 +504,11 @@ class RiskPilotState(TypedDict, total=False):
 
     # detection — accumulator, both branches may append
     anomalies: Annotated[list[AnomalyRecord], operator.add]
+    iforest_scores: Optional[dict[str, pd.Series]]  # ticker → raw
+                                      # score_samples for every scored day in
+                                      # the window; written by the iforest
+                                      # node only. §11.3 path (b) ranks
+                                      # against it (T2.5)
 
     # investigation — one result per escalated ticker, merged from fan-out
     investigations: Annotated[list[InvestigationResult], operator.add]
@@ -926,6 +933,29 @@ Ranking passed to the Commentary Writer: `both` → `zscore_only` →
 drown in low-confidence flags. The agreement label travels through to the
 dashboard, so "both detectors agreed" is visibly distinct from "only the forest
 saw this."
+
+**Implementation decisions (T2.5):**
+- *Window:* both detectors scan the last `lookback_days` rows (the risk
+  window, §10.2), holdings only. The warm-up rows feed the trailing
+  baselines only, so every lookback day has full history.
+- *Severity tiers* (|z| > 4 high, > 3.5 medium) are fixed in code as written
+  above; only `zscore_threshold` is in config.
+- *Features:* `vol_20d` is the annualized rolling 20-day std; `vol_chg` is
+  its day-over-day change; `volume_z` is the trailing (`zscore_window`, day t
+  excluded) z-score of **log** volume, since volume is right-skewed. Days
+  with a missing feature are left out of the forest's fit.
+- *Isolation scores:* `AnomalyRecord.score` for the forest is sklearn's
+  `score_samples` (lower = more anomalous). `detect_iforest` returns
+  `IForestScan(records, scores)`, where `scores[ticker]` covers **every**
+  scored day, not only flagged ones. It goes into state as
+  `iforest_scores` (§9). The record's `value` is the day's return, for
+  display.
+- *Merge:* on a day both flag, the z-score record(s) become `both` with
+  severity promoted, and the forest's record is absorbed. `merge_anomalies`
+  takes raw detector output (the reducer's contents) and returns the full
+  ranked list (agreement → severity → strength → recency). The per-asset cap
+  is a separate `top_anomalies(records, top_anomalies_per_asset)` for the
+  writer, so escalation's recency filter never loses a record to the cap.
 
 ### 10.5 Guardrail (`core/guardrail.py`) — structured, deterministic
 

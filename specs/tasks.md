@@ -166,13 +166,17 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⭐ These two are the highest-value tests in the project. Lookahead bias is the classic backtesting bug; the clustering test proves you know why one calibration test isn't enough.
 
 ### T2.5 Anomaly detection
-- [~] Z-score detector on rolling vol and returns, threshold ±3, severity tiers; baseline = `zscore_window` (60) days before t, excluding t
-- [ ] Isolation forest on `[ret, vol_20d, vol_chg, volume_z]`, `random_state=42`
+- [x] Z-score detector on rolling vol and returns, threshold ±3, severity tiers; baseline = `zscore_window` (60) days before t, excluding t
+- [x] Isolation forest on `[ret, vol_20d, vol_chg, volume_z]`, `random_state=42`
+  > Note: `volume_z` uses log volume; both detectors scan the lookback window, holdings only (Design §10.4).
 - [ ] **Contamination sensitivity check**: run {0.01, 0.02, 0.05} on Mar-2020 and mid-2017 windows; record counts and overlap in `README.md`; pick from that evidence
-- [ ] `merge_anomalies`: `agreement` field — `both` promotes severity, `iforest_only` clamps to `low`
-- [ ] **Preserve raw isolation scores** — the escalation path needs percentile ranking, not just the clamped severity
-- [ ] Ranking: `both` → `zscore_only` → `iforest_only`, capped at `top_n_per_asset`
-- [ ] Tests: `test_zscore_flags_spike`, `test_iforest_deterministic`, `test_agreement_promotes_severity`, `test_agreement_clamps_iforest_only`
+- [x] `merge_anomalies`: `agreement` field — `both` promotes severity, `iforest_only` clamps to `low`
+- [x] **Preserve raw isolation scores** — the escalation path needs percentile ranking, not just the clamped severity
+  > `IForestScan.scores[ticker]` holds `score_samples` for every window day (lower = more anomalous). Added to state as `iforest_scores` (Design §9) for T3.2.
+- [x] Ranking: `both` → `zscore_only` → `iforest_only`, capped at `top_n_per_asset`
+  > Note: `merge_anomalies` returns the full ranked list; the cap is `top_anomalies(records, top_anomalies_per_asset)` (config name), kept separate so escalation never loses a recent record to it.
+- [x] Tests: `test_zscore_flags_spike`, `test_iforest_deterministic`, `test_agreement_promotes_severity`, `test_agreement_clamps_iforest_only`
+  > In `tests/test_anomaly.py`, plus supporting tests (baseline excludes t, lookback-only scan, vol jump, raw scores for every day, multivariate outlier, log-volume feature, holdings only, ranking and cap).
 
 **Done when:** identical input twice produces identical flags, and the sensitivity table is written down.
 

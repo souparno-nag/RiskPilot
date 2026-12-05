@@ -114,7 +114,8 @@ class AnomalyRecord:
     method: Literal["zscore", "iforest"]
     metric: str  # "vol_20d" | "return" | "multivariate"
     value: float
-    score: float  # z-value or -iforest score
+    score: float  # z-value, or sklearn score_samples (the negated paper
+    # anomaly score): lower = more anomalous (§11.3 path b)
     severity: Literal["low", "medium", "high"]
     agreement: Literal["both", "zscore_only", "iforest_only"]
 
