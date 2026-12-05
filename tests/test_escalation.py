@@ -277,6 +277,26 @@ def test_stronger_anomaly_wins_tie():
     assert [e.ticker for e in ranked] == ["MSFT", "AAPL"]  # |z| 6 beats 4.1
 
 
+def test_escalation_iforest_extreme_both_record():
+    # The gap: an extreme forest day that z-score also flagged mildly merges
+    # as `both`/medium, so path (a) can't take it. Path (b) must, using the
+    # forest score for that date rather than the record's z-score.
+    scores = pd.Series(np.linspace(-0.70, -0.35, len(DAYS)), index=DAYS)
+    scores.iloc[-1] = -0.90  # TODAY is the most extreme forest day
+    z, f = zrec("NVDA", z=3.2, severity="low"), frec("NVDA", -0.90)
+    merged = merge_anomalies([z, f])
+    assert [(r.agreement, r.severity) for r in merged] == [("both", "medium")]
+
+    e = one("NVDA", merged, bt("NVDA"), scores)
+    assert e is not None
+    assert (e.source, e.trigger["path"]) == ("iforest_extreme", "b")
+    assert e.trigger["iforest_score"] == pytest.approx(-0.90)
+
+    # The same `both` record on a routine forest day still doesn't escalate.
+    scores.iloc[-1] = float(np.quantile(scores, 0.5))
+    assert one("NVDA", merged, bt("NVDA"), scores) is None
+
+
 def test_path_b_needs_isolation_scores():
     # On a z-score-only run there are no forest scores, so (b) can't fire.
     assert one("NVDA", [frec("NVDA", float(SCORES.min()))], bt("NVDA"), None) is None

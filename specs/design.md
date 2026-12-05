@@ -1304,11 +1304,12 @@ def escalation_eligible(ticker, anomalies, backtest, cfg) -> Optional[Trigger]:
         return Trigger("anomaly_high", priority_base="medium")
 
     # (b) extreme multivariate outlier — the iforest escape hatch.
-    # The percentile is taken over the FULL window's scores; only the
-    # candidate record has to be recent.
-    if any(r.agreement == "iforest_only"
-           and r.score <= percentile(iforest_scores[ticker],
-                                     cfg.iforest_escalation_percentile)
+    # Any recent day the forest flagged (iforest_only OR both), judged by
+    # its isolation score for that date. The percentile is taken over the
+    # FULL window's scores; only the candidate day has to be recent.
+    if any(r.agreement in ("iforest_only", "both")
+           and forest_score(r) <= percentile(iforest_scores[ticker],
+                                             cfg.iforest_escalation_percentile)
            for r in a):
         return Trigger("iforest_extreme", priority_base="medium")
 
@@ -1357,6 +1358,16 @@ flag genuinely is weaker evidence and shouldn't outrank a confirmed spike in
 the commentary), while an isolation score in the extreme tail is independently
 eligible to trigger a look.
 
+**Path (b) is judged by the forest score, not the agreement label.** It
+applies to any day the forest flagged, `iforest_only` or `both`. An earlier
+version only looked at `iforest_only` records. That left a gap: a day in the
+forest's extreme tail that z-score also flagged mildly (3 < |z| ≤ 3.5)
+merges as `both` at `medium` severity, which is too low for path (a) and was
+excluded from path (b). The strongest kind of evidence, both detectors
+agreeing with an extreme isolation score, escalated by neither route. A
+`both` record carries the z-score's score, so path (b) looks up that day's
+isolation score in `iforest_scores`.
+
 The percentile is deliberately tighter than `contamination` — 0.5% versus 2% —
 so this path fires rarely rather than on every routine forest flag: ~2–3
 qualifying days per ticker per 500-day window, of which a given run sees one
@@ -1392,7 +1403,9 @@ Report the escalation rate and where the parameters landed.
   counts back from the last completed session.
 - *Path (b) threshold:* `np.quantile(scores, iforest_escalation_percentile)`,
   where the percentile is a fraction. Path (a) uses the strongest recent
-  qualifying record, and path (b) uses the lowest-scoring one.
+  qualifying record, and path (b) uses the day with the lowest isolation
+  score (read from `iforest_scores` by date for a `both` record), stored as
+  `trigger["iforest_score"]`. Path (b)'s ranking strength is −that score.
 - *Ranking:* priority, then the triggering anomaly's severity (path (c) has
   none and ranks last), then strength (|z|; −score for the forest; for path
   (c) `n_breaches / expected_breaches`), then portfolio order.
@@ -1405,11 +1418,12 @@ Report the escalation rate and where the parameters landed.
   2026-10), 48% dispatch at least one holding. Path (a) fires on 24 dates,
   (b) on 1, and (c) on 33. Path (b) is rare because the forest's extreme
   days are nearly always z-score days too, so they merge as `both` and go
-  through path (a). Gap, not yet decided: a `both` record with 3 < |z| ≤ 3.5
-  (low, promoted only to medium) can't take path (a) or path (b), even when
-  its isolation score is in the 0.5% tail. This happened on 3 of
-  the 21 extreme forest days in that sweep, and 2 of those holdings had no
-  other path.
+  through path (a). That sweep predates the fix above: under the old rule, a
+  `both` record with 3 < |z| ≤ 3.5 could take neither path even with an
+  extreme isolation score. That happened on 3 of the 21 extreme forest days,
+  and 2 of those holdings had no other path. Decided 2026-12-06: path (b)
+  now covers `both` records (see "Path (b) is judged by the forest score").
+  Rerun `eval/escalation_check.py` to get the new path counts.
 
 ## 12. LLM agents
 
@@ -2141,6 +2155,7 @@ flattering one.
 | **Escalation** | |
 | `test_escalation_iforest_extreme_path` | An `iforest_only` record at the 0.3rd percentile escalates despite `severity="low"` |
 | `test_escalation_iforest_routine_does_not` | An `iforest_only` record at the 1.5th percentile does not escalate |
+| `test_escalation_iforest_extreme_both_record` | A `both`/`medium` record (|z| 3.2) whose day has an extreme isolation score escalates by path (b), judged by the forest score; the same record on a routine forest day does not |
 | `test_escalation_anomaly_alone_suffices` | High-severity anomaly with a clean backtest still escalates (at `medium`) — the AND-gate regression test |
 | `test_escalation_backtest_alone_suffices` | Miscalibrated + 1.6× breaches with no anomaly escalates at `low` |
 | `test_escalation_priority_ordering` | Corroborated anomaly outranks uncorroborated, which outranks backtest-only |

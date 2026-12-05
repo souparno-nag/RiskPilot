@@ -210,7 +210,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ### T3.2 Escalation router ⭐
 - [x] Three eligibility paths (Design §11.3):
   - (a) `severity=="high"` and `agreement in ("both","zscore_only")`, observed within `recency_window_days`
-  - (b) `iforest_only` with isolation score in the bottom 0.5 percentile, observed within `recency_window_days`
+  - (b) a forest-flagged day (`iforest_only` or `both`) with isolation score in the bottom 0.5 percentile, observed within `recency_window_days`
+    > Changed 2026-12-06 from `iforest_only` only: a `both`/`medium` record on an extreme forest day took neither path (design §11.3). `test_escalation_iforest_extreme_both_record` covers it. The real-data path counts in the done-when note below predate this change.
   - (c) `status=="miscalibrated"` AND `n_breaches > 1.5 × expected`
 - [x] Priority: corroborated anomaly → `high`; anomaly alone → `medium`; backtest alone → `low`
 - [x] Cap at `max_investigations`, ties broken by severity then |score|

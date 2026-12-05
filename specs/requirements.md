@@ -425,9 +425,10 @@ recent(r) = r.observed_on within the last `recency_window_days`
 
 escalation_eligible(ticker) if ANY of:
     (a) a recent "both" or "zscore_only" anomaly with severity == "high"
-    (b) a recent "iforest_only" anomaly whose isolation score is in the
-        bottom `iforest_escalation_percentile` (default 0.5%) of scores
-        for that ticker — the extreme-multivariate escape hatch
+    (b) a recent day the isolation forest flagged ("iforest_only" or
+        "both") whose isolation score is in the bottom
+        `iforest_escalation_percentile` (default 0.5%) of scores for that
+        ticker — the extreme-multivariate escape hatch
     (c) backtest status == "miscalibrated" AND breach_count > 1.5 × expected
         — a window-level problem worth investigating on its own
 

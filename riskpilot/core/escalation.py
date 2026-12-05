@@ -99,7 +99,7 @@ def escalation_for(
     ``anomalies`` are merged records (`merge_anomalies`); only this ticker's
     are used. ``trigger`` holds the evidence: the path, the triggering
     anomaly (None for path c), the backtest, the recency cutoff, whether the
-    backtest corroborates, and for path (b) the score threshold.
+    backtest corroborates, and for path (b) the forest score and threshold.
     """
     recent = [r for r in anomalies if r.ticker == ticker and r.observed_on >= recent_since]
     corroborated = _corroborated(backtest, breach_excess_multiple)
@@ -116,13 +116,21 @@ def escalation_for(
             trigger={**base, "path": "a", "anomaly": rank_anomalies(high)[0]},
         )
 
-    # (b) extreme multivariate outlier. The percentile is over the FULL
-    # window's scores; only the candidate record has to be recent.
-    forest = [r for r in recent if r.agreement == "iforest_only"]
+    # (b) extreme multivariate outlier: any recent day the forest flagged,
+    # whatever the agreement label, whose isolation score is in the extreme
+    # tail. A `both` record carries the z-score's score, so the forest score
+    # is looked up by date. The percentile is over the FULL window's scores;
+    # only the candidate day has to be recent.
+    forest = [r for r in recent if r.agreement in ("iforest_only", "both")]
     if forest and iforest_scores is not None and iforest_scores.notna().any():
         cutoff = iforest_threshold(iforest_scores, iforest_percentile)
-        extreme = [r for r in forest if r.score <= cutoff]
+        extreme = []
+        for r in forest:
+            s = _forest_score(r, iforest_scores)
+            if s is not None and s <= cutoff:
+                extreme.append((s, r))
         if extreme:
+            score, record = min(extreme, key=lambda sr: sr[0])
             return Escalation(
                 ticker=ticker,
                 source="iforest_extreme",
@@ -130,7 +138,8 @@ def escalation_for(
                 trigger={
                     **base,
                     "path": "b",
-                    "anomaly": min(extreme, key=lambda r: r.score),
+                    "anomaly": record,
+                    "iforest_score": score,
                     "iforest_threshold": cutoff,
                 },
             )
@@ -150,11 +159,21 @@ def escalation_for(
     return None
 
 
+def _forest_score(r: AnomalyRecord, iforest_scores: pd.Series) -> float | None:
+    """The isolation score for a record's day (None if the forest didn't score it)."""
+    if r.method == "iforest":
+        return r.score
+    s = iforest_scores.get(pd.Timestamp(r.observed_on))
+    return None if s is None or pd.isna(s) else float(s)
+
+
 def _strength(e: Escalation) -> float:
     a = e.trigger["anomaly"]
     if a is None:  # path (c): how far over expectation the breaches are
         bt = e.trigger["backtest"]
         return bt.n_breaches / bt.expected_breaches if bt.expected_breaches else float("inf")
+    if e.trigger["path"] == "b":  # forest score, even when the record is `both`
+        return -e.trigger["iforest_score"]
     return abs(a.score) if a.method == "zscore" else -a.score
 
 
