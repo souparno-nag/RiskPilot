@@ -21,7 +21,6 @@ import logging
 import math
 from typing import Literal
 
-from langgraph.graph import END
 from langgraph.types import Send
 
 from riskpilot.adapters.config_loader import RiskPilotConfig
@@ -194,10 +193,9 @@ def escalation_router(state: RiskPilotState, cfg: RiskPilotConfig) -> list[Send]
     applied by the node). It only reads state: ``escalations`` and
     ``escalated_tickers`` are written by ``select_escalations``, so the
     tickers dispatched are exactly ``escalated_tickers``. With nothing
-    escalated the run ends; the commentary writer (T6.1) will take that
-    branch.
+    escalated the run goes straight to ``write_commentary``.
     """
     escalated = state.get("escalations") or []
     if not escalated:
-        return END
+        return "write_commentary"
     return [Send("investigate", investigation_payload(e, state, cfg)) for e in escalated]

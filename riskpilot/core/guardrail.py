@@ -132,6 +132,7 @@ __all__ = [
     "Fact",
     "evidence_facts",
     "ground_truth",
+    "stated_hypotheses",
     "verify_commentary",
 ]
 
@@ -453,10 +454,10 @@ _NOT_RELATIONAL = re.compile(
 _HYPOTHESES = (
     ("idiosyncratic", r"\bidiosyncratic\b|\b(?:stock|company|firm|name|issuer|asset|ticker)[- ]specific\b"
                       r"|\bspecific\s+to\b"),
-    ("market_wide", r"\bmarket[- ]wide\b|\bbroad[- ](?:market|based)\b|\b(?:sector|industry)[- ]wide\b"
+    ("market_wide", r"\bmarket[-_ ]wide\b|\bbroad[- ](?:market|based)\b|\b(?:sector|industry)[- ]wide\b"
                     r"|\bmarket[- ]driven\b"),
-    ("regime_change", r"\bregimes?\b|\bstructural\b"),
-    ("data_artifact", r"\bdata[- ](?:artifact|artefact|error|issue|problem|glitch|quality)s?\b"
+    ("regime_change", r"\bregimes?\b|\bregime_change\b|\bstructural\b"),
+    ("data_artifact", r"\bdata[-_ ](?:artifact|artefact|error|issue|problem|glitch|quality)s?\b"
                       r"|\bbad\s+(?:print|tick)s?\b|\bstale\s+(?:price|data)s?\b|\bspurious\b"),
 )  # fmt: skip
 _HYPOTHESIS = [(name, re.compile(p, re.I)) for name, p in _HYPOTHESES]
@@ -992,6 +993,14 @@ def _hypotheses(s: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
             else:
                 stated.add(name)
     return sorted(positions), stated, denied
+
+
+def stated_hypotheses(text: str) -> set[str]:
+    """The Investigator hypotheses ``text`` states (denied ones left out), as
+    check 4 reads them: ``{"market_wide"}`` for "The move was market-wide,
+    not idiosyncratic." The Commentary Writer uses it to check that each
+    investigated ticker's section states its finding."""
+    return {h for s in _sentences(text or "") for h in _hypotheses(s)[1]}
 
 
 def _subjects(s: str, pos: int, section_asset, ctx: _Ctx) -> list[str | None]:

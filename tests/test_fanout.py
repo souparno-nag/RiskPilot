@@ -97,20 +97,34 @@ class TickerLLM:
 
     model = MODEL
 
-    def __init__(self, raise_for=()):
+    def __init__(self, raise_for=(), reasoning=None):
         self.raise_for = set(raise_for)
-        self.prompts: list[str] = []
+        self.reasoning = reasoning  # default: the ticker
+        self.prompts: list[str] = []  # investigator prompts
+        self.commentary_prompts: list[str] = []
 
     def call(self, prompt, *, stage, errors=None):
+        if stage == "commentary":  # T6.1: the writer, once per run
+            self.commentary_prompts.append(prompt)
+            return reply(commentary_reply(prompt))
         self.prompts.append(prompt)
         ticker = re.search(r"investigating why (\S+) was flagged", prompt).group(1)
         if ticker in self.raise_for:
             raise RuntimeError(f"scripted crash for {ticker}")
-        common = {"working_hypothesis": "idiosyncratic", "working_confidence": "medium", "reasoning": ticker}
+        common = {"working_hypothesis": "idiosyncratic", "working_confidence": "medium",
+                  "reasoning": self.reasoning or ticker}  # fmt: skip
         if "(none yet)" in prompt:
             args = {"ticker": ticker, "date": AS_OF.isoformat()}
             return reply({"action": "call_tool", "tool": "recompute_vol", "args": args, **common})
         return reply({"action": "conclude", **common})
+
+
+def commentary_reply(prompt: str) -> dict:
+    """A usable writer reply: each investigated ticker states its hypothesis."""
+    tickers = re.search(r"The per_asset keys must be exactly: (.+)\.", prompt).group(1).split(", ")
+    found = dict(re.findall(r"(\w+) \(([^)]+)\)", prompt.split("INVESTIGATED:")[1].splitlines()[0]))
+    per_asset = {t: f"{t}: the investigation found the move {found[t]}." if t in found else f"{t}." for t in tickers}
+    return {"portfolio_summary": "Portfolio.", "per_asset": per_asset}
 
 
 @pytest.fixture(scope="module")
@@ -253,9 +267,10 @@ def test_no_escalation_ends_without_dispatch(cfg, tmp_path):
 
     if final["escalations"]:  # random data may still escalate on a backtest
         pytest.skip("seeded data escalated without a crash")
-    assert escalation_router(final, cfg) == END
-    assert names[-1] == "select_escalations" and "investigate" not in names
+    assert escalation_router(final, cfg) == "write_commentary"
+    assert names[-2:] == ["select_escalations", "write_commentary"] and "investigate" not in names
     assert final["investigations"] == [] and llm.prompts == []
+    assert final["draft"] is not None and "INVESTIGATED: none" in llm.commentary_prompts[-1]
 
 
 def test_without_llm_nothing_is_dispatched(deterministic):
@@ -290,3 +305,29 @@ def test_graph_logs_each_parallel_investigation(cfg, tmp_path):
     assert sorted(r["ticker"] for r in records) == sorted(CRASHED)
     assert all(r["as_of"] == AS_OF.isoformat() and r["terminated_by"] == "concluded" for r in records)
     assert all(r["evidence_chain"][0]["args"]["ticker"] == r["ticker"] for r in records)
+
+
+def test_writer_runs_once_after_all_investigations(cfg, tmp_path):
+    """T6.1: one draft per run, written from every investigation's findings but
+    never from the Investigator's prose."""
+    llm = TickerLLM(reasoning="Broad market turbulence: the COVID-19 crash.")
+    graph = build_graph(cfg, fetch=make_fetch(tmp_path), llm=llm)
+    names = [n for u in graph.stream(initial_state(cfg, AS_OF), stream_mode="updates") for n in u]
+
+    assert names.count("investigate") == len(CRASHED)
+    assert names.count("write_commentary") == 1 and names[-1] == "write_commentary"
+    (prompt,) = llm.commentary_prompts
+    data = json.loads(prompt.split("\nDATA\n", 1)[1].split("\n\nESCALATED:")[0])
+    for t in CRASHED:
+        inv = data["per_asset"][t]["investigation"]
+        assert (inv["hypothesis"], inv["confidence"], inv["terminated_by"]) == (
+            "idiosyncratic", "medium", "concluded",
+        )  # fmt: skip
+        assert [e["tool"] for e in inv["evidence"]] == ["recompute_vol"]
+        assert "vol_20d" in inv["evidence"][0]["result"]
+    assert "COVID" not in prompt and "turbulence" not in prompt and '"reasoning"' not in prompt
+    assert "INVESTIGATED: " + ", ".join(f"{t} (idiosyncratic)" for t in sorted(CRASHED, key=cfg.portfolio_tickers.index)) in prompt
+
+    final = graph.invoke(initial_state(cfg, AS_OF))
+    assert set(final["draft"].per_asset) == set(cfg.portfolio_tickers)
+    assert "Commentary draft" in format_result(final)

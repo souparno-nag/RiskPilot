@@ -24,6 +24,7 @@ from typing import Any
 
 from riskpilot.adapters import market_data
 from riskpilot.adapters.config_loader import RiskPilotConfig
+from riskpilot.agents import commentary
 from riskpilot.core import anomaly, backtest, escalation, risk
 from riskpilot.core import returns as core_returns
 from riskpilot.graph.routers import frozen_holdings, missing_holdings
@@ -50,6 +51,7 @@ __all__ = [
     "InvestigationLogger",
     "investigate",
     "unavailable_investigation",
+    "write_commentary",
 ]
 
 BACKTEST_CONFIDENCE = 0.95  # the backtest runs at 95% (§10.3, `BacktestResult.confidence`)
@@ -344,3 +346,35 @@ def investigate(
     if log is not None:
         log(payload, result, hypothesis_trace=final.get("hypothesis_trace"), elapsed_s=clock() - start)
     return {"investigations": [result]}
+
+
+# --------------------------------------------------------------------------
+# Commentary stage
+# --------------------------------------------------------------------------
+
+
+def write_commentary(state: RiskPilotState, cfg: RiskPilotConfig, llm: Any) -> dict:
+    """Draft the commentary (§12.2) from the run's results: ``{"draft", "errors"}``.
+
+    Runs once, after every investigation (or straight after
+    ``select_escalations`` when nothing escalated). The writer sees each
+    investigation's hypothesis, confidence and evidence chain, never its
+    ``reasoning`` (`commentary.writer_data`). A failed call leaves
+    ``draft`` None with the reason in ``errors``: the numbers still render
+    (§17).
+    """
+    th = cfg.thresholds
+    investigations = state.get("investigations") or []
+    data = commentary.writer_data(
+        state["snapshot"],
+        state.get("backtest") or {},
+        state.get("merged_anomalies") or [],
+        investigations,
+        escalated=state.get("escalated_tickers") or [],
+        top_n=th.top_anomalies_per_asset,
+    )
+    errors: list[str] = []
+    draft = commentary.write_commentary(
+        llm, data, investigations=investigations, direction_lag_days=th.direction_lag_days, errors=errors
+    )
+    return {"draft": draft, "errors": errors}

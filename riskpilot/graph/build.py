@@ -6,14 +6,15 @@
                                              └─ abort → abort_run → END
     compute_risk → backtest_var ─anomaly_method_router─┬─ zscore
                                                        └─ zscore ∥ iforest
-    → merge_anomalies → select_escalations ─escalation_router─┬─ none → END
-                                                              └─ Send ×N → investigate → END
+    → merge_anomalies → select_escalations ─escalation_router─┬─ none ──────────────────┐
+                                                              └─ Send ×N → investigate ─┴→ write_commentary → END
 
-``investigate`` (one per escalated ticker, in parallel) runs only when
-`build_graph` is given an ``llm``. Without one the run ends after
-``select_escalations`` with ``escalations`` written and no investigations,
-so nothing here makes a paid call unless asked to. The commentary stages
-(T6.1) will follow ``investigate`` and the no-escalation branch.
+``investigate`` (one per escalated ticker, in parallel) and
+``write_commentary`` (once, after all of them) run only when `build_graph`
+is given an ``llm``. Without one the run ends after ``select_escalations``
+with ``escalations`` written and no investigations, so nothing here makes a
+paid call unless asked to. The reviewer and guardrail (T6.3, T6.4) will
+follow ``write_commentary``.
 
 Headless run (real data through yfinance and the parquet cache)::
 
@@ -95,6 +96,7 @@ def build_graph(
             "investigate",
             partial(nodes.investigate, cfg=cfg, investigator=investigator, log=investigation_log),
         )
+        g.add_node("write_commentary", partial(nodes.write_commentary, cfg=cfg, llm=llm))
 
     dq = partial(data_quality_router, cfg=cfg)
     g.add_edge(START, "fetch_data")
@@ -113,8 +115,10 @@ def build_graph(
         g.add_conditional_edges("select_escalations", _end, [END])
     else:
         router = partial(escalation_router, cfg=cfg)
-        g.add_conditional_edges("select_escalations", router, ["investigate", END])
-        g.add_edge("investigate", END)  # T6.1: → write_commentary
+        g.add_conditional_edges("select_escalations", router, ["investigate", "write_commentary"])
+        # Every Send branch finishes in the same step, so the writer runs once, after all of them.
+        g.add_edge("investigate", "write_commentary")
+        g.add_edge("write_commentary", END)  # T6.3: → review_commentary
     return g.compile()
 
 
@@ -247,6 +251,10 @@ def format_result(state: RiskPilotState) -> str:
                 f"  {r.ticker:6} {r.hypothesis:14} {r.confidence:6} {r.terminated_by:13}"
                 f" {r.n_iterations} tool calls"
             )
+    draft = state.get("draft")
+    if draft is not None:
+        out += ["", f"Commentary draft ({draft.model})", f"  Portfolio: {draft.portfolio_summary}"]
+        out += [f"  {t}: {text}" for t, text in draft.per_asset.items()]
     return "\n".join(out)
 
 

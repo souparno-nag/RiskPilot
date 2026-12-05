@@ -350,10 +350,14 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 6 — Commentary, review, correction
 
 ### T6.1 Commentary Writer
-- [~] `agents/commentary.py` — JSON in, JSON out
-- [ ] Prompt: only numbers from DATA; no advice; 2–4 sentences per asset
-- [ ] **Causal language discipline**: EXPLANATORY phrasing only for investigated tickers; RELATIONAL elsewhere
-- [ ] Escalated tickers must state the hypothesis and cite the evidence chain
+- [x] `agents/commentary.py` — JSON in, JSON out
+- [x] Prompt: only numbers from DATA; no advice; 2–4 sentences per asset
+- [x] **Causal language discipline**: EXPLANATORY phrasing only for investigated tickers; RELATIONAL elsewhere
+- [~] Escalated tickers must state the hypothesis and cite the evidence chain
+  > Built and tested with a mocked LLM: the prompt requires it, `unstated_hypotheses` rejects a section that doesn't state its finding (one retry), and guardrail check 4 enforces the citation. Not yet seen on the real model.
+
+> Built: `agents/commentary.py` + `prompts/commentary.txt`; `write_commentary` node runs once after all investigations (or straight after `select_escalations`). The writer gets each investigation's hypothesis, confidence, terminated_by and evidence chain (args + result values); never `reasoning` or `result_summary`. 13 tests in `tests/test_commentary.py` + 1 in `tests/test_fanout.py`, all mocked; 329 pass.
+> Next: (1) update design §4/§12.2 (DATA formats, retry rule, no-reasoning rule, wiring) and CLAUDE.md current state; (2) write `eval/commentary_smoke.py` (dry run by default; `--live` = 1 writer call, reusing the logged 2020-03-20 investigations from `eval/investigator_log.jsonl`, then printing the guardrail report); (3) ask the user before any live run.
 
 ### T6.2 Guardrail checks 4–5
 - [x] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)
