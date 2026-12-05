@@ -305,7 +305,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > The prompt is a minimal inline template (`render_prompt`) for now. The `prompts/investigator.txt` file, the 60 s timeout and the log are T5.3. The checkpointer and `recursion_limit` at invoke time are for T5.2's `investigate` wrapper (`build_investigator(cfg, llm)`).
 
 ### T5.2 Send fan-out
-- [ ] `escalation_router` returns `[Send("investigate", {...}) for t in escalated]`
+- [~] `escalation_router` returns `[Send("investigate", {...}) for t in escalated]`
 - [ ] Payload includes `ticker`, `trigger`, `priority`, `snapshot`, `returns`, **`panel`**, **`backtest`**, **`peers`**, **`benchmark`**
 - [ ] `investigate` is a **wrapper node** that invokes the subgraph and returns only `{"investigations": [result]}`. Adding the compiled subgraph directly writes `snapshot`/`returns`/`panel`/`backtest` back from every branch, which raises `InvalidUpdateError` with ≥2 parallel branches
 - [ ] Results merge into `state["investigations"]` via reducer
