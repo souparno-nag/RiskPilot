@@ -262,10 +262,15 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Build these as plain tested functions **before** the loop exists. Debugging an agent loop and an untested tool simultaneously is how you lose a weekend.
 
 ### T4.2 OpenRouter adapter
-- [~] `adapters/llm.py`: POST to `/v1/chat/completions`, model from config, `temperature=0.2`, `response_format=json_object`
-- [ ] Exponential backoff on 429/5xx, max 3 attempts
-- [ ] Terminal failure → append to `errors`, return `None`. **Never let an LLM exception escape a node.**
-- [ ] Per-stage latency and token logging from day one
+- [x] `adapters/llm.py`: POST to `/v1/chat/completions`, model from config, `temperature=0.2`, `response_format=json_object`
+- [x] Exponential backoff on 429/5xx, max 3 attempts
+- [x] Terminal failure → append to `errors`, return `None`. **Never let an LLM exception escape a node.**
+  > Note: the adapter can't write state, so `call(..., errors=errors)` appends to the list the node passes, and the node returns `{"errors": errors}`. It never raises (tested with transport exceptions and garbage responses).
+- [x] Per-stage latency and token logging from day one
+  > Note: `CallRecord` per call goes to the `riskpilot.llm` logger, `client.records` and `eval/llm_calls.jsonl` (via `from_config`); `usage_by_stage` sums per stage. No prompts or keys are logged.
+
+> All tests use a fake transport (`tests/test_llm.py`, 27 tests, with a guard that fails any real HTTP request).
+> Blocked: the first real call (`.venv/bin/python eval/llm_smoke.py --model <id>`) waits on the user: an `OPENROUTER_API_KEY` in `.env`, a model choice for `llm.model`, and approval to spend one tiny request. Nothing in T4.2's checklist depends on it, but run it before T5/T6 rely on the adapter.
 
 ### T4.3 Guardrail checks 1–3
 - [x] `core/guardrail.py`: numeric verification with **hybrid tolerance** `max(0.01 × truth, 0.0005)`

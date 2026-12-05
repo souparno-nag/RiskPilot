@@ -1788,6 +1788,45 @@ body:    {"model": <configurable>, "messages": [...],
   (graceful degradation, §7 of requirements).
 - Never let an LLM exception propagate out of the node.
 
+**Interface (T4.2).** `LLMClient.from_config(cfg)` takes `llm.model`,
+`llm.temperature`, and `llm.max_retries` (read as the total number of
+attempts: 3). It reads `OPENROUTER_API_KEY` from the environment, else from
+`.env`. `client.call(prompt, *, stage, errors)` takes one user-message string
+or a list of `{"role", "content"}` messages. It returns an `LLMResponse`:
+
+- `content`: the message text.
+- `parsed`: the text as a JSON object, with a Markdown fence stripped, or
+  `None`.
+- `model`: what OpenRouter reports using.
+- `prompt_tokens`, `completion_tokens`: `None` if the response has no usage.
+- `latency_s` and `attempts`.
+
+On terminal failure `call` returns `None` and appends one message to the
+caller's `errors` list. The node then returns `{"errors": errors}`, since the
+adapter never touches state. `call` never raises.
+
+- *Retried*: HTTP 429 and 5xx, timeouts and connection errors, a 200 whose
+  body is an error with a 429/5xx code, and a 200 that isn't JSON or has no
+  message content. The wait before attempt *k+1* is `1 s · 2^(k-1)`, or
+  `Retry-After` if that is longer, capped at 20 s. One HTTP attempt times out
+  at 60 s.
+- *Not retried*: any other 4xx (401 key, 402 credits, 400 a request the model
+  rejects), and an error body with such a code. Repeating them cannot help. A
+  missing model or key fails before any request.
+- *Malformed JSON* in a successful response is not an adapter failure:
+  `parsed` is `None` and the node decides (the reviewer retries once, §17).
+- *The key* goes only in the `Authorization` header. It is never logged or put
+  in an error message.
+
+**Per-stage logging (§17.1).** Every call, successful or not, produces a
+`CallRecord`: `stage`, requested `model`, `ok`, `attempts`, `latency_s` (wall
+clock including backoff), the token counts, `error`, and a timestamp. Records
+go to the `riskpilot.llm` logger and to `client.records`. `from_config` also
+appends them as JSON lines to `eval/llm_calls.jsonl` (gitignored).
+`usage_by_stage(records)` sums them per stage for the eval. Prompts and
+responses are not logged here; the investigator's own log (§12.0) records
+its evidence.
+
 ### 12.2 Commentary Writer (`agents/commentary.py`)
 
 Input to the prompt is **serialized JSON of the snapshot**, not prose. Ask for

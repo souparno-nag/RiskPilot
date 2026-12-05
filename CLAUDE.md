@@ -25,9 +25,11 @@ confirmed by the user's `streamlit run`), so Phase 2 is complete. T3.1
 (state and deterministic routers) is done except `fat_tail_kurtosis` tuning,
 which waits for the eval set (T7.2). T3.2 (escalation) and T3.3 (main graph
 wiring, dashboard Run invoking the graph) are done, so Phase 3 is complete.
-In Phase 4, T4.3 (guardrail checks 1–3) is done. T4.1 (diagnostic tools) is
-coded and tested but waits on the user's real-data run of
-`eval/diagnostics_check.py`. T4.2 (OpenRouter adapter) is next. `tasks.md`
+In Phase 4, T4.2 (OpenRouter adapter, mocked HTTP) and T4.3 (guardrail
+checks 1–3) are done. T4.1 (diagnostic tools) is coded and tested but waits
+on the user's real-data run of `eval/diagnostics_check.py`, and the first
+real LLM call (`eval/llm_smoke.py`) waits on the user's key, model choice
+and approval. Next is Phase 5 (T5.1). `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
@@ -101,8 +103,13 @@ What's in place and expected by later tasks:
   snapshot, backtest, anomalies, rel_tol=...)` runs checks 1–3 and returns a
   `GuardrailReport`. The reading rules are in design §10.5. T6.2 adds checks
   4–5 (`investigations`) to the same function.
+- **LLM adapter:** `riskpilot.adapters.llm.LLMClient.from_config(cfg)`, then
+  `client.call(prompt, stage=..., errors=errors)` returns an `LLMResponse`
+  (`content`, `parsed` JSON object or `None`, `model`, tokens, latency) or
+  `None` after appending to `errors`. It never raises. In tests, pass `post=`
+  a fake and `sleep=` a no-op (see `tests/test_llm.py`); never real HTTP.
 - **`llm.model` is `null`.** The OpenRouter model hasn't been chosen. Ask the
-  user before the LLM adapter task needs it.
+  user before anything needs a real call.
 
 ## Environment
 
