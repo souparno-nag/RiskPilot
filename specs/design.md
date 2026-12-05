@@ -716,6 +716,23 @@ tails. Surfacing both and pointing at the gap during a turbulent window
 demonstrates you understand *why* the parametric method fails, rather than
 just knowing that it does.
 
+*Which* fat tails matters at 95%. With the same variance, a **symmetric**
+fat-tailed distribution (Student-t) has a *smaller* 5% quantile than the
+normal, so var-cov at 95% reads **higher** there; the understatement only
+shows at 99% (t₃: historical 2.6σ vs var-cov 2.3σ at 99%, but 1.36σ vs 1.645σ at
+95%). At 95% var-cov reads lower on **crash-type** data: negatively skewed,
+with a cluster of large shared losses, which is what turbulent equity windows
+look like. A positive `vcv_divergence` is the crash signature; a negative one
+on high-kurtosis data is not a bug. `test_portfolio_var_method_consistency`
+uses crash-type data, and `test_symmetric_fat_tails_do_not_make_vcv_read_lower_at_95`
+pins the symmetric case.
+
+**Rows:** portfolio math uses complete-case days within the window (a day
+where any holding has no return is dropped), so the portfolio series, Σ and
+the correlations come from the same rows and Σ stays positive semi-definite.
+`portfolio_vol = sqrt(wᵀΣw) · sqrt(252)`. Per-asset VaRs in the
+diversification benefit are each asset's own `AssetRisk.var_95`.
+
 **Diversification benefit:**
 ```
 sum(w_i * asset_var_95_i) - portfolio_var_95
@@ -730,12 +747,24 @@ The alignment sanity check moves to the parametric figure, where the
 inequality is guaranteed for long-only weights and any correlations:
 ```
 sigma_i       = per-asset std, looked up BY TICKER
-vcv_div       = 1.645 * (sum(w_i * sigma_i) - sqrt(w.T @ Σ @ w))
+vcv_div       = 1.645 * (sum(|w_i| * sigma_i) - sqrt(w.T @ Σ @ w))
 assert vcv_div >= -1e-12
 ```
 `sqrt(wᵀΣw) ≤ Σ wᵢσᵢ` is the triangle inequality, so a negative value means
 the weight vector, Σ's column order, and the per-ticker σ disagree. That is
-the misalignment bug the original assertion was meant to catch.
+the misalignment bug the original assertion was meant to catch. The code
+uses `|wᵢ|`, which is the same for long-only weights and keeps the bound
+valid if a config ever holds a short (the loader doesn't forbid negative
+weights). It raises `PortfolioAlignmentError` (an `AssertionError` subclass,
+not a bare `assert`, so `python -O` can't strip it). The figure is a check,
+not a `PortfolioRisk` field.
+
+**Interface (pure, no I/O):** `portfolio_risk(returns, weights, *,
+lookback_days, direction_lag_days) -> PortfolioRisk` reads only the `weights`
+keys from `returns`, so context tickers can't enter portfolio math.
+`compute_snapshot(returns, weights, *, as_of, lookback_days,
+direction_lag_days) -> RiskSnapshot` assembles `per_asset` (holdings in
+`weights` order) and `portfolio`; `as_of` is `panel.as_of`.
 
 **Changes, for directional claims:**
 ```

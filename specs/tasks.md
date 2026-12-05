@@ -128,13 +128,17 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Build this now, not at the end. Everything downstream is easier to debug when you can see numbers.
 
 ### T2.3 Portfolio risk
-- [~] Historical simulation portfolio VaR (**primary**): current weights applied to historical returns, then empirical percentile
-- [ ] Variance-covariance VaR (**secondary comparison figure**) + `vcv_divergence`
-- [ ] Correlation and covariance matrices, `diversification_benefit`, `mean_pairwise_corr`
-- [ ] `PortfolioRisk.change` for `portfolio_var_95`, `portfolio_vol`, `diversification_benefit`, `mean_pairwise_corr`
-- [ ] **Do not assert** the historical `diversification_benefit > 0`. Historical VaR isn't subadditive, so it can be slightly negative on correct code; warn and display instead
-- [ ] Assert the **parametric** benefit `1.645 × (Σ wᵢσᵢ − √(wᵀΣw)) ≥ 0`, with σᵢ looked up by ticker (catches matrix misalignment; guaranteed by the triangle inequality)
-- [ ] Tests: `test_portfolio_var_diversification`, `test_portfolio_var_perfect_correlation`, `test_portfolio_var_method_consistency`, `test_vcv_diversification_nonnegative`, `test_context_ticker_excluded_from_portfolio_math`
+- [x] Historical simulation portfolio VaR (**primary**): current weights applied to historical returns, then empirical percentile
+  > Note: over the last `lookback_days` rows, complete-case days only (Design §10.2).
+- [x] Variance-covariance VaR (**secondary comparison figure**) + `vcv_divergence`
+- [x] Correlation and covariance matrices, `diversification_benefit`, `mean_pairwise_corr`
+- [x] `PortfolioRisk.change` for `portfolio_var_95`, `portfolio_vol`, `diversification_benefit`, `mean_pairwise_corr`
+- [~] **Do not assert** the historical `diversification_benefit > 0`. Historical VaR isn't subadditive, so it can be slightly negative on correct code; warn and display instead
+  > Warns via `logging` (`test_negative_historical_benefit_warns_not_raises`); dashboard display not done yet.
+- [x] Assert the **parametric** benefit `1.645 × (Σ wᵢσᵢ − √(wᵀΣw)) ≥ 0`, with σᵢ looked up by ticker (catches matrix misalignment; guaranteed by the triangle inequality)
+  > Note: uses `|wᵢ|` (identical for long-only; still valid if a short is ever configured) and raises `PortfolioAlignmentError`, not a bare `assert` (Design §10.2).
+- [x] Tests: `test_portfolio_var_diversification`, `test_portfolio_var_perfect_correlation`, `test_portfolio_var_method_consistency`, `test_vcv_diversification_nonnegative`, `test_context_ticker_excluded_from_portfolio_math`
+  > In `tests/test_portfolio_risk.py`, plus supporting tests for the change recompute, the lookback window, negative benefit, gaps, weights and snapshot assembly.
 
 **Done when:** on synthetic normal data the two methods nearly agree; on fat-tailed data var-cov reads lower.
 
