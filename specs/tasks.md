@@ -227,7 +227,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⚠️ **Verify escalation actually fires before building anything downstream.** The Investigator is the centerpiece; if this gate is too tight, it never runs and the ablation measures nothing. Both prior versions of this rule were structurally near-dormant.
 
 ### T3.3 Main graph wiring
-- [ ] `graph/build.py`: nodes + conditional edges, no LLM stages yet
+- [~] `graph/build.py`: nodes + conditional edges, no LLM stages yet
 - [ ] Runs headless end-to-end producing snapshot + backtest + anomalies + escalation list
 
 **Done when:** `python -m riskpilot.graph.build` prints a full deterministic result.
