@@ -163,7 +163,7 @@ def christoffersen(breach: Sequence[bool] | np.ndarray, alpha: float) -> Christo
 
 def evaluate_breaches(
     ticker: str,
-    breach: Sequence[bool] | np.ndarray,
+    breach: Sequence[bool] | np.ndarray | pd.Series,
     *,
     confidence: float,
     kupiec_alpha: float,
@@ -172,8 +172,15 @@ def evaluate_breaches(
     low_power_breach_threshold: int,
     min_test_days: int = MIN_TEST_DAYS,
 ) -> BacktestResult:
-    """`BacktestResult` for a breach sequence (one entry per test day, in order)."""
+    """`BacktestResult` for a breach sequence (one entry per test day, in order).
+
+    A `pd.Series` indexed by test day (what `breaches` returns) also fills
+    ``breach_dates``; a bare array has no dates, so they stay empty.
+    """
     b = np.asarray(breach, dtype=bool)
+    breach_dates = (
+        [pd.Timestamp(d).date() for d in breach.index[b]] if isinstance(breach, pd.Series) else []
+    )
     n, x = int(b.size), int(b.sum())
     p = 1 - confidence
     uc = kupiec(n, x, p)
@@ -214,6 +221,7 @@ def evaluate_breaches(
         status=status,
         low_power_warning=x < low_power_breach_threshold,
         note="; ".join(notes) or None,
+        breach_dates=breach_dates,
     )
 
 
@@ -234,7 +242,7 @@ def backtest(
     var = rolling_var(returns, window=window, confidence=confidence, lookback_days=lookback_days)
     return evaluate_breaches(
         ticker,
-        breaches(returns, var).to_numpy(),
+        breaches(returns, var),
         confidence=confidence,
         kupiec_alpha=kupiec_alpha,
         christoffersen_alpha=christoffersen_alpha,

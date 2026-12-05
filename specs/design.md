@@ -401,6 +401,9 @@ class BacktestResult:
     status: Literal["calibrated", "miscalibrated", "inconclusive"]
     low_power_warning: bool    # True when n_breaches < 25
     note: Optional[str]
+    breach_dates: list[date]   # the test days breached, in order. Read by
+                               # check_breach_clustering (§12.0), which
+                               # otherwise has no way to place the breaches
 
 @dataclass(frozen=True)
 class AnomalyRecord:
@@ -881,7 +884,9 @@ chains them for one ticker, and `run_backtests(returns, portfolio_tickers,
 estimation window uses its valid returns and needs at least `window // 2` of
 them, otherwise that test day is skipped too. `note` collects the edge-case
 explanations (zero breaches, all breaches, too few test days, no
-transitions), joined with "; ".
+transitions), joined with "; ". `breach_dates` lists the breached test days;
+`evaluate_breaches` fills it when given the date-indexed `breaches` series
+(a bare array has no dates, so it stays empty).
 
 **Three-state status, not a boolean** — this is the important part:
 ```

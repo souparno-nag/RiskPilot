@@ -219,3 +219,14 @@ def test_run_backtests_holdings_only():
     assert list(out) == ["MSFT", "AAPL"]
     with pytest.raises(KeyError, match="NVDA"):
         run_backtests(returns, ["NVDA"], **params)
+
+
+def test_backtest_records_breach_dates():
+    r = series(np.random.default_rng(3).normal(0, 0.01, N))
+    res = backtest("X", r, window=WINDOW, lookback_days=LOOKBACK, confidence=CONF, **THRESHOLDS)
+
+    flags = breaches(r, rolling_var(r, window=WINDOW, confidence=CONF, lookback_days=LOOKBACK))
+    assert len(res.breach_dates) == res.n_breaches > 0
+    assert res.breach_dates == [d.date() for d in flags.index[flags.to_numpy()]]
+    # A bare array has no dates to record.
+    assert evaluate(spaced(300, 15)).breach_dates == []

@@ -293,6 +293,7 @@ def bt(ticker, status="calibrated"):
         status=status,
         low_power_warning=False,
         note=None,
+        breach_dates=[],
     )
 
 

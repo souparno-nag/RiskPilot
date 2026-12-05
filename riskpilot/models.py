@@ -105,6 +105,8 @@ class BacktestResult:
     status: Literal["calibrated", "miscalibrated", "inconclusive"]
     low_power_warning: bool  # True when n_breaches < 25
     note: Optional[str]
+    breach_dates: list[date]  # the test days breached, in order;
+    # check_breach_clustering reads these (§12.0)
 
 
 @dataclass(frozen=True)
