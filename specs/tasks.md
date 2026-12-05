@@ -128,7 +128,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Build this now, not at the end. Everything downstream is easier to debug when you can see numbers.
 
 ### T2.3 Portfolio risk
-- [ ] Historical simulation portfolio VaR (**primary**): current weights applied to historical returns, then empirical percentile
+- [~] Historical simulation portfolio VaR (**primary**): current weights applied to historical returns, then empirical percentile
 - [ ] Variance-covariance VaR (**secondary comparison figure**) + `vcv_divergence`
 - [ ] Correlation and covariance matrices, `diversification_benefit`, `mean_pairwise_corr`
 - [ ] `PortfolioRisk.change` for `portfolio_var_95`, `portfolio_vol`, `diversification_benefit`, `mean_pairwise_corr`
