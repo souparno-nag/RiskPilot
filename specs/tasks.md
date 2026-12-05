@@ -262,7 +262,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Build these as plain tested functions **before** the loop exists. Debugging an agent loop and an untested tool simultaneously is how you lose a weekend.
 
 ### T4.2 OpenRouter adapter
-- [ ] `adapters/llm.py`: POST to `/v1/chat/completions`, model from config, `temperature=0.2`, `response_format=json_object`
+- [~] `adapters/llm.py`: POST to `/v1/chat/completions`, model from config, `temperature=0.2`, `response_format=json_object`
 - [ ] Exponential backoff on 429/5xx, max 3 attempts
 - [ ] Terminal failure → append to `errors`, return `None`. **Never let an LLM exception escape a node.**
 - [ ] Per-stage latency and token logging from day one
