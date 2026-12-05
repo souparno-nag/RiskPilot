@@ -166,7 +166,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⭐ These two are the highest-value tests in the project. Lookahead bias is the classic backtesting bug; the clustering test proves you know why one calibration test isn't enough.
 
 ### T2.5 Anomaly detection
-- [ ] Z-score detector on rolling vol and returns, threshold ±3, severity tiers; baseline = `zscore_window` (60) days before t, excluding t
+- [~] Z-score detector on rolling vol and returns, threshold ±3, severity tiers; baseline = `zscore_window` (60) days before t, excluding t
 - [ ] Isolation forest on `[ret, vol_20d, vol_chg, volume_z]`, `random_state=42`
 - [ ] **Contamination sensitivity check**: run {0.01, 0.02, 0.05} on Mar-2020 and mid-2017 windows; record counts and overlap in `README.md`; pick from that evidence
 - [ ] `merge_anomalies`: `agreement` field — `both` promotes severity, `iforest_only` clamps to `low`
