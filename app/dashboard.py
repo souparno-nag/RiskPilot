@@ -150,8 +150,11 @@ def render_data_status(panel: MarketPanel, cfg: config_loader.RiskPilotConfig) -
     lag = market_data.business_days_behind(panel.last_data_date, panel.as_of)
     cols = st.columns(4)
     cols[0].metric("As of", panel.as_of.isoformat())
-    cols[1].metric("Last data", panel.last_data_date.isoformat(), f"{lag} business days behind",
-                   delta_color="off")
+    cols[1].metric(
+        "Last data", panel.last_data_date.isoformat(),
+        f"{lag} business day{'' if lag == 1 else 's'} behind",
+        delta_color="off", delta_arrow="off",  # an annotation, not a change
+    )  # fmt: skip
     cols[2].metric("Price rows", len(panel.adj_close))
     cols[3].metric("Fetched", panel.fetched_at.strftime("%Y-%m-%d %H:%M"))
     if market_data.is_stale(
@@ -172,7 +175,7 @@ def render_portfolio(p: PortfolioRisk, lag_days: int) -> None:
     )  # fmt: skip
     cols[1].metric(
         "VaR 95% (var-cov)", f"{p.portfolio_var_95_vcv:.2%}",
-        f"divergence {p.vcv_divergence:+.2%}", delta_color="off",
+        f"divergence {p.vcv_divergence:+.2%}", delta_color="off", delta_arrow="off",
     )  # fmt: skip
     cols[2].metric("Portfolio VaR 99% (historical)", f"{p.portfolio_var_99:.2%}")
     cols[3].metric(

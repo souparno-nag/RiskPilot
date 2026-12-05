@@ -20,8 +20,8 @@ same commit, or ask. Never let the two silently disagree.
 As of 2026-12-05, Phase 0 (T0.1 repo skeleton, T0.2 config loader),
 Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns), T2.1
 (single-asset risk), T2.3 (portfolio risk + `RiskSnapshot`), T2.4
-(backtest) and T2.5 (anomaly detection) are done. T2.2 (dashboard) is
-built but its done-when awaits the user's `streamlit run` check. Next is
+(backtest) and T2.5 (anomaly detection) are done, as is T2.2 (dashboard,
+confirmed by the user's `streamlit run`), so Phase 2 is complete. Next is
 T3.1 (state and deterministic routers). `tasks.md` is authoritative: if this
 line disagrees with it, trust `tasks.md` and fix this line.
 

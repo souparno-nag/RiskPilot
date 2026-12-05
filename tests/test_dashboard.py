@@ -110,6 +110,11 @@ def test_run_button_renders_per_asset_table(offline):
     assert cards["Portfolio VaR 95% (historical)"] == f"{snap.portfolio.portfolio_var_95:.2%}"
     assert cards["VaR 95% (var-cov)"] == f"{snap.portfolio.portfolio_var_95_vcv:.2%}"
     assert cards["Diversification benefit"] == f"{snap.portfolio.diversification_benefit:.2%}"
+    # Annotation deltas carry no arrow: Streamlit would infer one from the
+    # text, e.g. an up arrow on "divergence -0.20%".
+    no_arrow = 2  # MetricDirection.NONE; Streamlit would otherwise show UP here
+    arrows = {m.label: m.proto.direction for m in at.main.metric}
+    assert arrows["Last data"] == arrows["VaR 95% (var-cov)"] == no_arrow
     corr = at.main.dataframe[1].value
     assert list(corr.index) == HOLDINGS == list(corr.columns)  # no context tickers
     pd.testing.assert_frame_equal(corr, snap.portfolio.correlation_matrix, check_names=False)

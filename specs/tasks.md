@@ -121,7 +121,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Graph invocation behind the explicit Run button, never on import
   > Note: no graph until T3.3, so Run calls `fetch_panel` → `compute_returns` → `compute_asset_risks` directly and builds a §9-shaped dict; T3.3 swaps in the graph (Design §13). Tests in `tests/test_dashboard.py` (offline, Streamlit `AppTest`): `test_dashboard_does_not_run_pipeline_on_load`, `test_run_button_renders_per_asset_table`, `test_short_holding_shows_error_not_crash`.
 
-> Next: done-when not yet checked. Needs the user to run `.venv/bin/streamlit run app/dashboard.py`, click Run, and confirm real VaR/vol numbers show.
+> Done-when checked 2026-12-05 by the user: `streamlit run app/dashboard.py` showed real numbers (as_of 2026-12-05, last data 2026-12-04, lookback 700 → 951 price rows; portfolio VaR 95% 1.88% historical vs 2.09% var-cov, vol 20.13%, per-asset table and correlation). The screenshot showed an up arrow on a negative "divergence" annotation; fixed with `delta_arrow="off"` on the two annotation deltas, which `test_run_button_renders_per_asset_table` now asserts. AAPL's exactly-zero Δ VaR was checked: none of the 20 returns entering or leaving the window reach its 5% tail.
 
 **Done when:** `streamlit run app/dashboard.py` shows real VaR/vol numbers.
 
