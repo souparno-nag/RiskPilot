@@ -601,6 +601,8 @@ class InvestigationState(TypedDict, total=False):
     deadline: Optional[float]         # clock() reading past which no LLM
                                       # call starts; set by the investigate
                                       # wrapper from timeout_seconds
+    timed_out: Optional[bool]         # the error is the timeout: the result
+                                      # keeps the working hypothesis
 
     # terminal
     result: Optional[InvestigationResult]
@@ -1637,7 +1639,11 @@ def label_efficiency(evidence, trace) -> list[ToolCall]:
 
 def conclude_node(state, cfg, llm) -> dict:
     # Builds InvestigationResult on EVERY path, calling label_efficiency once.
-    #   error set               → "error", inconclusive / low
+    #   error set, timed_out    → "error", the latest working hypothesis
+    #                             (as on the cap); inconclusive / low if
+    #                             no LLM turn had replied
+    #   error set, otherwise    → "error", inconclusive / low (the call
+    #                             failed or the reply was unusable)
     #   iteration >= MAX        → "iteration_cap", the latest working
     #                             hypothesis (held before the last result)
     #   otherwise               → "concluded", the LLM's conclusion
@@ -1840,8 +1846,13 @@ can still overrun (the adapter's own HTTP timeout is 60 s per attempt), so
 the wrapper also runs the subgraph in a daemon thread, streaming its state,
 and stops waiting at the deadline. It then builds the result from the last
 state it saw (`investigation_result`). Either way the result is
-`terminated_by="error"` and keeps the evidence gathered so far. The abandoned
-thread stops at its next deadline check, and its result is discarded.
+`terminated_by="error"` and keeps the evidence gathered so far. Like the
+iteration cap, it also keeps the latest working hypothesis and confidence
+(`timed_out`), with "timed out" in `reasoning`. On the free model in the
+smoke runs (≈ 13–21 s per call), 60 s fits about 4 calls, so a timeout is the
+usual ending there. Recording `inconclusive` would throw away a hypothesis the
+model had held for several turns. The abandoned thread stops at its next
+deadline check, and its result is discarded.
 
 Hitting the iteration cap is a **normal outcome**, not an error: conclude from
 whatever evidence exists, set `terminated_by="iteration_cap"`, and surface that
@@ -2446,7 +2457,7 @@ contains duplicates.
 | Diagnostic tool raises | Structured error in `result_values`, loop continues | Tool row shows failure in the chain |
 | Investigator repeats identical call | Refusal note returned instead of re-running | Visible in evidence chain |
 | One investigation fails entirely | The `investigate` wrapper catches it and returns a `terminated_by="error"` result for that ticker; other `Send` branches unaffected | That ticker shows "investigation unavailable" |
-| Investigator timeout (60s) | No new LLM call past the deadline; the wrapper stops waiting at it. `terminated_by="error"`, evidence so far kept | Metrics shown; investigation marked timed out |
+| Investigator timeout (60s) | No new LLM call past the deadline; the wrapper stops waiting at it. `terminated_by="error"`; the evidence so far and the latest working hypothesis are kept, as on the cap | Hypothesis shown, marked timed out |
 | Self-correction exhausts 2 retries | Render with guardrail flags | ⚠ badge + retry count |
 | Guardrail finds unverified claims | Render anyway, flagged | ⚠ N unverified claims + detail expander |
 

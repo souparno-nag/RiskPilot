@@ -115,6 +115,8 @@ class InvestigationState(TypedDict, total=False):
     # JSON, timeout); conclude_node then sets terminated_by="error"
     deadline: Optional[float]  # clock() reading past which no LLM call
     # starts; set by the investigate wrapper (investigator.timeout_seconds)
+    timed_out: Optional[bool]  # the error is the timeout: the result keeps
+    # the latest working hypothesis, as on the iteration cap
 
     # terminal
     result: Optional[InvestigationResult]

@@ -294,8 +294,9 @@ def investigate(
     The subgraph gets a ``deadline``, after which it starts no LLM call. It
     runs in a daemon thread, and the wrapper stops waiting at the deadline
     too, for a call that hangs. Either way the result is
-    ``terminated_by="error"`` and keeps the evidence gathered so far. The
-    abandoned thread ends at its next deadline check.
+    ``terminated_by="error"`` and keeps the evidence gathered so far and the
+    latest working hypothesis, as on the iteration cap. The abandoned thread
+    ends at its next deadline check.
 
     A failure inside the subgraph, including hitting ``recursion_limit``,
     becomes a ``terminated_by="error"`` result for this ticker only: the
@@ -326,7 +327,7 @@ def investigate(
 
     threading.Thread(target=work, name=f"investigate-{ticker}", daemon=True).start()
     if not done.wait(timeout):
-        final = {**latest["state"], "error": timeout_message(timeout)}
+        final = {**latest["state"], "error": timeout_message(timeout), "timed_out": True}
         logger.warning("investigation of %s timed out after %ss", ticker, timeout)
         result = investigation_result(final, cfg)
     elif "error" in outcome:

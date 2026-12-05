@@ -26,8 +26,9 @@ no later turn read stays ``None``.
 
 **Timeout.** When state carries a ``deadline`` (a ``clock()`` reading, set
 by the ``investigate`` wrapper), no LLM call starts after it: the run
-concludes with ``terminated_by="error"``, keeping the evidence gathered. The
-wrapper also stops waiting at the deadline, for a call that hangs.
+concludes with ``terminated_by="error"``, keeping the evidence gathered and,
+as on the cap, the latest working hypothesis. The wrapper also stops waiting
+at the deadline, for a call that hangs.
 
 Nodes take ``(state, cfg, llm)``; `build_investigator` binds ``cfg`` and
 ``llm`` with ``functools.partial``. ``llm`` is anything with
@@ -216,7 +217,7 @@ def investigator_node(
         return _stop()
     deadline = state.get("deadline")
     if deadline is not None and clock() >= deadline:
-        return _stop(timeout_message(inv.timeout_seconds))
+        return _stop(timeout_message(inv.timeout_seconds), timed_out=True)
 
     errors: list[str] = []
     response = llm.call(render_prompt(state, max_iterations=max_iterations), stage=STAGE, errors=errors)
@@ -312,8 +313,10 @@ def investigation_result(
 ) -> InvestigationResult:
     """The `InvestigationResult` for a loop state, on every path: concluded, capped or failed.
 
-    On the cap the hypothesis is the LLM's latest working one, which it held
-    before reading the last result. On an error it is ``inconclusive``. A
+    On the cap, and on a timeout (``timed_out``), the hypothesis is the
+    LLM's latest working one, which it held before reading the last result;
+    a timeout is still ``terminated_by="error"``. On any other error (the
+    call failed, the reply was unusable) it is ``inconclusive``/``low``. A
     label outside the schema becomes ``inconclusive``/``low``, with a note.
     ``model`` is the fallback when no LLM turn reported one.
     """
@@ -322,7 +325,11 @@ def investigation_result(
     notes = []
     if state.get("error"):
         terminated_by = "error"
-        hypothesis, confidence = "inconclusive", "low"
+        if state.get("timed_out"):
+            hypothesis = state.get("working_hypothesis") or "inconclusive"
+            confidence = state.get("working_confidence") or "low"
+        else:
+            hypothesis, confidence = "inconclusive", "low"
         notes.append(f"Investigation stopped: {state['error']}")
     else:
         terminated_by = (

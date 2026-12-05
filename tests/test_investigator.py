@@ -349,11 +349,12 @@ def test_bad_tool_requests_become_error_evidence(cfg, payload, turn, code):
 
 
 def test_llm_failure_ends_with_error(cfg, payload, spy_tools):
-    llm = ScriptedLLM(tool("decompose_drawdown", {"ticker": "AAPL", "window": 60}), None)
+    llm = ScriptedLLM(tool("decompose_drawdown", {"ticker": "AAPL", "window": 60}, "market_wide", "high"), None)
 
     result, final = run(cfg, payload, llm)
 
     assert result.terminated_by == "error"
+    # Unlike a timeout, a failed call doesn't keep the working hypothesis.
     assert (result.hypothesis, result.confidence) == ("inconclusive", "low")
     assert "scripted failure" in result.reasoning
     assert len(result.evidence_chain) == 1 and result.n_iterations == 1
@@ -472,7 +473,10 @@ def test_no_llm_call_starts_after_the_deadline(cfg, payload, spy_tools):
             clock.now += 25
             return super().call(prompt, stage=stage, errors=errors)
 
-    llm = SlowLLM(then=distinct_call)
+    def turn(n):
+        return {**distinct_call(n), "working_hypothesis": "idiosyncratic", "working_confidence": "medium"}
+
+    llm = SlowLLM(then=turn)
     investigator = build_investigator(cfg, llm, clock=clock)
     out = investigate(payload, cfg, investigator, clock=clock)
 
@@ -480,6 +484,8 @@ def test_no_llm_call_starts_after_the_deadline(cfg, payload, spy_tools):
     assert set(out) == {"investigations"}
     assert len(llm.prompts) == 3  # at t = 0, 25, 50; at 75 the budget is spent
     assert result.terminated_by == "error"
+    # As on the cap, the latest working hypothesis is kept.
+    assert (result.hypothesis, result.confidence) == ("idiosyncratic", "medium")
     assert "timed out" in result.reasoning and "60s" in result.reasoning
     assert len(result.evidence_chain) == 3 and len(spy_tools) == 3  # evidence kept
     assert result.n_iterations == 3
@@ -503,7 +509,7 @@ def test_hung_llm_call_is_abandoned_at_the_timeout(cfg, payload):
             return super().call(prompt, stage=stage, errors=errors)
 
     short = with_timeout(cfg, 1)
-    llm = HangingLLM(distinct_call(0))
+    llm = HangingLLM({**distinct_call(0), "working_hypothesis": "market_wide", "working_confidence": "medium"})
     try:
         started = time.monotonic()
         out = investigate(payload, short, build_investigator(short, llm))
@@ -513,9 +519,29 @@ def test_hung_llm_call_is_abandoned_at_the_timeout(cfg, payload):
 
     (result,) = out["investigations"]
     assert elapsed < 3
+    assert (result.hypothesis, result.confidence) == ("market_wide", "medium")
     assert result.terminated_by == "error" and "timed out" in result.reasoning
     assert [c.tool for c in result.evidence_chain] == ["recompute_vol"]
     assert result.model == MODEL
+
+
+def test_timeout_before_any_reply_is_inconclusive(cfg, payload):
+    """No working hypothesis yet: nothing to keep."""
+    from riskpilot.graph.nodes import investigate
+
+    readings = iter([0.0])  # the wrapper's start; every later reading is past the deadline
+
+    def clock():
+        return next(readings, 100.0)
+
+    llm = ScriptedLLM(then=distinct_call)
+    out = investigate(payload, cfg, build_investigator(cfg, llm, clock=clock), clock=clock)
+
+    (result,) = out["investigations"]
+    assert llm.prompts == []
+    assert result.terminated_by == "error" and "timed out" in result.reasoning
+    assert (result.hypothesis, result.confidence) == ("inconclusive", "low")
+    assert result.evidence_chain == []
 
 
 def test_investigate_logs_every_result(cfg, payload, tmp_path):
