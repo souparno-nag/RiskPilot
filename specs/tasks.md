@@ -115,9 +115,13 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 **Done when:** VaR on a hand-built series equals the manually computed percentile.
 
 ### T2.2 Minimal dashboard (early feedback)
-- [~] `app/dashboard.py`: sidebar + Run button + per-asset metrics table
-- [ ] `@st.cache_data(ttl=3600)` on the fetch **only**
-- [ ] Graph invocation behind the explicit Run button, never on import
+- [x] `app/dashboard.py`: sidebar + Run button + per-asset metrics table
+  > Sidebar: holdings and weights, lookback, VaR confidence columns, point-in-time `as_of`, Run. Also shows data status (as_of, last data date, staleness, unavailable tickers) and turns `InsufficientHistoryError` into an on-page error.
+- [x] `@st.cache_data(ttl=3600)` on the fetch **only**
+- [x] Graph invocation behind the explicit Run button, never on import
+  > Note: no graph until T3.3, so Run calls `fetch_panel` → `compute_returns` → `compute_asset_risks` directly and builds a §9-shaped dict; T3.3 swaps in the graph (Design §13). Tests in `tests/test_dashboard.py` (offline, Streamlit `AppTest`): `test_dashboard_does_not_run_pipeline_on_load`, `test_run_button_renders_per_asset_table`, `test_short_holding_shows_error_not_crash`.
+
+> Next: done-when not yet checked. Needs the user to run `.venv/bin/streamlit run app/dashboard.py`, click Run, and confirm real VaR/vol numbers show.
 
 **Done when:** `streamlit run app/dashboard.py` shows real VaR/vol numbers.
 

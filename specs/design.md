@@ -1611,6 +1611,18 @@ Implementation notes:
 - `@st.cache_data(ttl=3600)` on the price fetch only. Never cache the LLM
   nodes — a cached "commit" verdict is a lie about a fresh draft.
 - Run the graph in a `st.spinner`; render from the returned final state.
+  *Until the graph exists (T3.3)*, Run calls the stages directly:
+  `fetch_panel` → `compute_returns` → `compute_asset_risks`, collected into
+  a dict shaped like `RiskPilotState` (§9: `panel`, `returns`, `errors`,
+  plus `per_asset` until `snapshot` exists in T2.3). T3.3 replaces that call
+  with the graph invocation; the renderers stay. The last result is kept in
+  `st.session_state`, so later widget changes redraw it without rerunning.
+- The sidebar also has a point-in-time toggle and date (`as_of`, §16). The
+  lookback input overrides `portfolio.lookback_days` for that run only. The
+  confidence selector picks which `AssetRisk` VaR columns are shown, from the
+  levels the model has fields for (95%, 99%).
+- The fetch's cache key includes the last completed US session (§10.0), so a
+  panel cached before the close isn't served after it.
 - Streamlit reruns top-to-bottom on every widget interaction, so the graph
   invocation must sit behind an explicit **Run** button, not execute on import.
 - The dashboard reads state and renders. If you find yourself computing a risk
