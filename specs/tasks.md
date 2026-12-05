@@ -350,7 +350,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 6 — Commentary, review, correction
 
 ### T6.1 Commentary Writer
-- [ ] `agents/commentary.py` — JSON in, JSON out
+- [~] `agents/commentary.py` — JSON in, JSON out
 - [ ] Prompt: only numbers from DATA; no advice; 2–4 sentences per asset
 - [ ] **Causal language discipline**: EXPLANATORY phrasing only for investigated tickers; RELATIONAL elsewhere
 - [ ] Escalated tickers must state the hypothesis and cite the evidence chain
