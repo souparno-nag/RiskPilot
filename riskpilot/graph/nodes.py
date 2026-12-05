@@ -24,7 +24,8 @@ from typing import Any
 
 from riskpilot.adapters import market_data
 from riskpilot.adapters.config_loader import RiskPilotConfig
-from riskpilot.agents import commentary
+from riskpilot.agents import commentary, reviewer
+from riskpilot.core import guardrail as core_guardrail
 from riskpilot.core import anomaly, backtest, escalation, risk
 from riskpilot.core import returns as core_returns
 from riskpilot.graph.routers import frozen_holdings, missing_holdings
@@ -52,6 +53,9 @@ __all__ = [
     "investigate",
     "unavailable_investigation",
     "write_commentary",
+    "ReviewLogger",
+    "review_commentary",
+    "guardrail_check",
 ]
 
 BACKTEST_CONFIDENCE = 0.95  # the backtest runs at 95% (§10.3, `BacktestResult.confidence`)
@@ -363,18 +367,80 @@ def write_commentary(state: RiskPilotState, cfg: RiskPilotConfig, llm: Any) -> d
     ``draft`` None with the reason in ``errors``: the numbers still render
     (§17).
     """
-    th = cfg.thresholds
-    investigations = state.get("investigations") or []
-    data = commentary.writer_data(
+    errors: list[str] = []
+    draft = commentary.write_commentary(
+        llm,
+        _writer_data(state, cfg),
+        investigations=state.get("investigations") or [],
+        direction_lag_days=cfg.thresholds.direction_lag_days,
+        errors=errors,
+    )
+    return {"draft": draft, "errors": errors}
+
+
+def _writer_data(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
+    return commentary.writer_data(
         state["snapshot"],
         state.get("backtest") or {},
         state.get("merged_anomalies") or [],
-        investigations,
+        state.get("investigations") or [],
         escalated=state.get("escalated_tickers") or [],
-        top_n=th.top_anomalies_per_asset,
+        top_n=cfg.thresholds.top_anomalies_per_asset,
     )
+
+
+def review_commentary(state: RiskPilotState, cfg: RiskPilotConfig, llm: Any) -> dict:
+    """Review the draft against the same DATA block (§12.3): ``{"review", "errors"}``.
+
+    No draft (the writer failed), no review. A failed reviewer call leaves
+    ``review`` None and the draft renders unchanged.
+    """
+    draft = state.get("draft")
+    if draft is None:
+        return {"review": None}
     errors: list[str] = []
-    draft = commentary.write_commentary(
-        llm, data, investigations=investigations, direction_lag_days=th.direction_lag_days, errors=errors
-    )
-    return {"draft": draft, "errors": errors}
+    review = reviewer.review_draft(llm, _writer_data(state, cfg), draft, errors=errors)
+    return {"review": review, "errors": errors}
+
+
+ReviewLogger = Callable[..., None]
+"""``log(as_of=, draft=, review=, draft_guardrail=, final_guardrail=)``, `ReviewLog`'s shape."""
+
+
+def guardrail_check(state: RiskPilotState, cfg: RiskPilotConfig, log: ReviewLogger | None = None) -> dict:
+    """Checks 1-5 (§10.5) on the final text: ``{"final_commentary", "guardrail"}``.
+
+    The final text is the draft with the reviewer's revisions or added
+    observation (`reviewer.final_sections`); that is what renders, so that is
+    what is checked. The draft is checked too, for ``log`` only
+    (``eval/reviewer_log.jsonl`` in real runs): it is the signal the
+    reviewer can't change, which the reviewer/guardrail correlation needs.
+    No draft, nothing to check.
+    """
+    draft = state.get("draft")
+    if draft is None:
+        return {"final_commentary": None, "guardrail": None}
+    review = state.get("review")
+    final = reviewer.final_sections(draft, review)
+
+    def check(sections):
+        return core_guardrail.verify_commentary(
+            sections,
+            state["snapshot"],
+            state.get("backtest") or {},
+            state.get("merged_anomalies") or [],
+            investigations=state.get("investigations") or [],
+            rel_tol=cfg.thresholds.guardrail_rel_tol,
+        )
+
+    report = check(final)
+    if log is not None:
+        draft_report = check(reviewer.draft_sections(draft)) if final != reviewer.draft_sections(draft) else report
+        log(
+            as_of=state.get("as_of"),
+            draft=draft,
+            review=review,
+            draft_guardrail=draft_report,
+            final_guardrail=report,
+        )
+    return {"final_commentary": final, "guardrail": report}

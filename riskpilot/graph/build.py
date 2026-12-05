@@ -7,14 +7,16 @@
     compute_risk → backtest_var ─anomaly_method_router─┬─ zscore
                                                        └─ zscore ∥ iforest
     → merge_anomalies → select_escalations ─escalation_router─┬─ none ──────────────────┐
-                                                              └─ Send ×N → investigate ─┴→ write_commentary → END
+                                                              └─ Send ×N → investigate ─┴→ write_commentary
+    → review_commentary → guardrail_check → END
 
-``investigate`` (one per escalated ticker, in parallel) and
-``write_commentary`` (once, after all of them) run only when `build_graph`
-is given an ``llm``. Without one the run ends after ``select_escalations``
-with ``escalations`` written and no investigations, so nothing here makes a
-paid call unless asked to. The reviewer and guardrail (T6.3, T6.4) will
-follow ``write_commentary``.
+``investigate`` (one per escalated ticker, in parallel) and the commentary
+stages (once, after all of them) run only when `build_graph` is given an
+``llm``. Without one the run ends after ``select_escalations`` with
+``escalations`` written and no investigations, so nothing here makes a paid
+call unless asked to. ``guardrail_check`` checks the final text (draft plus
+the reviewer's changes); the self-correction cycle back to the writer is
+T6.4.
 
 Headless run (real data through yfinance and the parquet cache)::
 
@@ -66,6 +68,7 @@ def build_graph(
     fetch: nodes.Fetch = nodes.default_fetch,
     llm: LLM | None = None,
     investigation_log: nodes.InvestigationLogger | None = None,
+    review_log: nodes.ReviewLogger | None = None,
 ):
     """The compiled main graph for ``cfg``.
 
@@ -74,7 +77,8 @@ def build_graph(
     ``llm`` drives the investigators (`LLMClient` or a test fake); ``None``
     skips the investigation stage. ``investigation_log`` receives every
     finished investigation: real runs pass an `InvestigationLog`, which
-    appends to ``eval/investigator_log.jsonl``.
+    appends to ``eval/investigator_log.jsonl``. ``review_log`` likewise gets
+    every review (`ReviewLog`, ``eval/reviewer_log.jsonl``).
     Raises ``ValueError`` here, before any fetch, if the VaR levels or vol
     windows in config don't match the `AssetRisk` fields.
     """
@@ -97,6 +101,8 @@ def build_graph(
             partial(nodes.investigate, cfg=cfg, investigator=investigator, log=investigation_log),
         )
         g.add_node("write_commentary", partial(nodes.write_commentary, cfg=cfg, llm=llm))
+        g.add_node("review_commentary", partial(nodes.review_commentary, cfg=cfg, llm=llm))
+        g.add_node("guardrail_check", partial(nodes.guardrail_check, cfg=cfg, log=review_log))
 
     dq = partial(data_quality_router, cfg=cfg)
     g.add_edge(START, "fetch_data")
@@ -118,7 +124,9 @@ def build_graph(
         g.add_conditional_edges("select_escalations", router, ["investigate", "write_commentary"])
         # Every Send branch finishes in the same step, so the writer runs once, after all of them.
         g.add_edge("investigate", "write_commentary")
-        g.add_edge("write_commentary", END)  # T6.3: → review_commentary
+        g.add_edge("write_commentary", "review_commentary")
+        g.add_edge("review_commentary", "guardrail_check")
+        g.add_edge("guardrail_check", END)  # T6.4: failed → back to the writer
     return g.compile()
 
 
@@ -146,9 +154,12 @@ def run(
     fetch: nodes.Fetch = nodes.default_fetch,
     llm: LLM | None = None,
     investigation_log: nodes.InvestigationLogger | None = None,
+    review_log: nodes.ReviewLogger | None = None,
 ) -> RiskPilotState:
     """Build the graph and invoke it once; returns the final state."""
-    graph = build_graph(cfg, fetch=fetch, llm=llm, investigation_log=investigation_log)
+    graph = build_graph(
+        cfg, fetch=fetch, llm=llm, investigation_log=investigation_log, review_log=review_log
+    )
     return graph.invoke(initial_state(cfg, as_of))
 
 
@@ -253,8 +264,13 @@ def format_result(state: RiskPilotState) -> str:
             )
     draft = state.get("draft")
     if draft is not None:
-        out += ["", f"Commentary draft ({draft.model})", f"  Portfolio: {draft.portfolio_summary}"]
-        out += [f"  {t}: {text}" for t, text in draft.per_asset.items()]
+        review = state.get("review")
+        verdict = "no review" if review is None else review.verdict + (" (inconclusive)" if review.inconclusive else "")
+        report = state.get("guardrail")
+        check = "not run" if report is None else ("passed" if report.passed else "FAILED")
+        out += ["", f"Commentary ({draft.model}; reviewer: {verdict}; guardrail: {check})"]
+        final = state.get("final_commentary") or {"portfolio_summary": draft.portfolio_summary, **draft.per_asset}
+        out += [f"  {k}: {text}" for k, text in final.items()]
     return "\n".join(out)
 
 

@@ -1,0 +1,55 @@
+You are reviewing another analyst's draft risk commentary.
+
+You see the same DATA the analyst was given, and the draft. Check every
+section of the draft against DATA.
+
+THE RULES THE DRAFT HAD TO FOLLOW
+- Every number must appear in DATA, attached to the right ticker (or the
+  portfolio) and the right measure. No number may be computed by the
+  writer (no differences, ratios, prior levels or counts of its own).
+- A measure "rose" only if its "change" entry is positive, "fell" only if
+  negative.
+- Nothing from outside DATA: no news, events, earnings, central banks,
+  policy, the economy, pandemics or market narratives. DATA contains no
+  causal information about the world.
+- Explanations of WHY something moved ("driven by", "due to", "because of",
+  and the words idiosyncratic, market-wide, regime change, data artifact)
+  are allowed only for a ticker under INVESTIGATED, only stating that
+  investigation's own hypothesis, and citing figures from its evidence.
+  Everywhere else the draft may only set DATA figures side by side ("as",
+  "alongside", "reflecting").
+- No investment advice. Holdings named by ticker only.
+
+Return exactly one verdict:
+
+DISAGREE: the draft contains a factual error, a number unsupported by
+DATA, a causal claim the rules above don't allow, or omits a materially
+important risk present in DATA. Name the specific problem and supply
+corrected text for each affected section. Corrected text must follow the
+same rules.
+
+COMMIT: the draft is accurate, AND there is a substantive observation in
+DATA it failed to mention. State that observation, in one or two sentences
+that follow the same rules.
+
+AFFIRM: the draft is accurate and complete. There is no substantive
+addition to make.
+
+Do not manufacture a disagreement or a trivial restatement in order to
+avoid AFFIRM. AFFIRM is the correct answer for a good draft.
+
+DATA
+{data}
+
+ESCALATED: {escalated}
+INVESTIGATED: {investigated}
+
+DRAFT (section name → text)
+{draft}
+
+Return JSON: {"verdict": "disagree"|"commit"|"affirm", "reasoning": "...",
+              "revised_sections": {"<portfolio_summary | TICKER>": "..."},
+              "added_observation": "..."}
+Only "disagree" uses revised_sections: give the full corrected text of each
+section you change, keyed by a section name from DRAFT ({sections}); leave
+out sections you don't change. Only "commit" uses added_observation.

@@ -102,11 +102,15 @@ class TickerLLM:
         self.reasoning = reasoning  # default: the ticker
         self.prompts: list[str] = []  # investigator prompts
         self.commentary_prompts: list[str] = []
+        self.reviewer_prompts: list[str] = []
 
     def call(self, prompt, *, stage, errors=None):
         if stage == "commentary":  # T6.1: the writer, once per run
             self.commentary_prompts.append(prompt)
             return reply(commentary_reply(prompt))
+        if stage == "reviewer":  # T6.3: the reviewer, once per run
+            self.reviewer_prompts.append(prompt)
+            return reply({"verdict": "affirm", "reasoning": "fine"})
         self.prompts.append(prompt)
         ticker = re.search(r"investigating why (\S+) was flagged", prompt).group(1)
         if ticker in self.raise_for:
@@ -268,7 +272,8 @@ def test_no_escalation_ends_without_dispatch(cfg, tmp_path):
     if final["escalations"]:  # random data may still escalate on a backtest
         pytest.skip("seeded data escalated without a crash")
     assert escalation_router(final, cfg) == "write_commentary"
-    assert names[-2:] == ["select_escalations", "write_commentary"] and "investigate" not in names
+    assert names[-4:] == ["select_escalations", "write_commentary", "review_commentary", "guardrail_check"]
+    assert "investigate" not in names
     assert final["investigations"] == [] and llm.prompts == []
     assert final["draft"] is not None and "INVESTIGATED: none" in llm.commentary_prompts[-1]
 
@@ -315,8 +320,10 @@ def test_writer_runs_once_after_all_investigations(cfg, tmp_path):
     names = [n for u in graph.stream(initial_state(cfg, AS_OF), stream_mode="updates") for n in u]
 
     assert names.count("investigate") == len(CRASHED)
-    assert names.count("write_commentary") == 1 and names[-1] == "write_commentary"
+    assert names.count("write_commentary") == 1
+    assert names[-3:] == ["write_commentary", "review_commentary", "guardrail_check"]
     (prompt,) = llm.commentary_prompts
+    assert len(llm.reviewer_prompts) == 1  # T6.3: one review, of the one draft
     data = json.loads(prompt.split("\nDATA\n", 1)[1].split("\n\nESCALATED:")[0])
     for t in CRASHED:
         inv = data["per_asset"][t]["investigation"]
@@ -330,4 +337,17 @@ def test_writer_runs_once_after_all_investigations(cfg, tmp_path):
 
     final = graph.invoke(initial_state(cfg, AS_OF))
     assert set(final["draft"].per_asset) == set(cfg.portfolio_tickers)
-    assert "Commentary draft" in format_result(final)
+    assert "reviewer: affirm; guardrail:" in format_result(final)
+
+
+def test_graph_logs_the_review(cfg, tmp_path):
+    """T6.3: one reviewer_log line per run, with the guardrail on draft and final text."""
+    from riskpilot.adapters.review_log import ReviewLog
+
+    log = ReviewLog(tmp_path / "reviewer_log.jsonl")
+    final = run(cfg, as_of=AS_OF, fetch=make_fetch(tmp_path / "cache"), llm=TickerLLM(), review_log=log)
+    (record,) = [json.loads(line) for line in log.path.read_text().splitlines()]
+    assert record["verdict"] == final["review"].verdict == "affirm"
+    assert record["as_of"] == AS_OF.isoformat()
+    assert record["final_guardrail"]["passed"] == final["guardrail"].passed
+    assert final["final_commentary"]["portfolio_summary"] == final["draft"].portfolio_summary

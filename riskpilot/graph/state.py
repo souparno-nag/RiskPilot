@@ -75,7 +75,9 @@ class RiskPilotState(TypedDict, total=False):
     # LLM stage
     draft: Optional[CommentaryDraft]
     review: Optional[ReviewVerdict]
-    guardrail: Optional[GuardrailReport]
+    final_commentary: Optional[dict[str, str]]  # what renders: the draft with
+    # the reviewer's revisions or added observation (reviewer.final_sections)
+    guardrail: Optional[GuardrailReport]  # checks final_commentary
     correction_attempts: int  # self-correction loop guard, max 2
 
     # diagnostics

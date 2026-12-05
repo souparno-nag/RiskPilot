@@ -52,6 +52,7 @@ __all__ = [
     "PROMPT_PATH",
     "STAGE",
     "parse_reply",
+    "prompt_values",
     "render_prompt",
     "unstated_hypotheses",
     "write_commentary",
@@ -241,6 +242,24 @@ def writer_data(
 # --------------------------------------------------------------------------
 
 
+def prompt_values(data: dict) -> dict[str, str]:
+    """The placeholders the writer and reviewer prompts share: ``data``
+    (the DATA block as JSON), ``escalated``, ``investigated`` (ticker and
+    plain-word hypothesis) and ``tickers``."""
+    escalated = [t for t, a in data["per_asset"].items() if a.get("escalated")]
+    investigated = [
+        f"{t} ({_PLAIN_HYPOTHESIS.get(a['investigation']['hypothesis'], a['investigation']['hypothesis'])})"
+        for t, a in data["per_asset"].items()
+        if "investigation" in a
+    ]
+    return {
+        "data": json.dumps(data, indent=2),
+        "escalated": ", ".join(escalated) or "none",
+        "investigated": ", ".join(investigated) or "none",
+        "tickers": ", ".join(data["per_asset"]),
+    }
+
+
 def render_prompt(data: dict, *, direction_lag_days: int, problems: Sequence[str] = ()) -> str:
     """The writer prompt from ``prompts/commentary.txt``.
 
@@ -248,20 +267,7 @@ def render_prompt(data: dict, *, direction_lag_days: int, problems: Sequence[str
     template and in DATA stay literal. ``problems`` (a rejected reply's)
     are appended for the retry.
     """
-    tickers = list(data["per_asset"])
-    escalated = [t for t, a in data["per_asset"].items() if a.get("escalated")]
-    investigated = [
-        f"{t} ({_PLAIN_HYPOTHESIS.get(a['investigation']['hypothesis'], a['investigation']['hypothesis'])})"
-        for t, a in data["per_asset"].items()
-        if "investigation" in a
-    ]
-    values = {
-        "data": json.dumps(data, indent=2),
-        "escalated": ", ".join(escalated) or "none",
-        "investigated": ", ".join(investigated) or "none",
-        "tickers": ", ".join(tickers),
-        "lag": str(direction_lag_days),
-    }
+    values = {**prompt_values(data), "lag": str(direction_lag_days)}
     template = PROMPT_PATH.read_text(encoding="utf-8")
     prompt = _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)
     if problems:
