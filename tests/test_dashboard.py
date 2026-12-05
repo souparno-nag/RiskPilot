@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 from pathlib import Path
 
@@ -13,7 +14,8 @@ from streamlit.testing.v1 import AppTest
 
 from riskpilot.adapters import config_loader, market_data
 from riskpilot.core.returns import compute_returns
-from riskpilot.core.risk import compute_asset_risks
+from riskpilot.core import risk
+from riskpilot.core.risk import compute_snapshot
 
 APP = str(Path(__file__).resolve().parents[1] / "app" / "dashboard.py")
 HOLDINGS = ["AAPL", "MSFT", "NVDA", "JPM", "XOM"]
@@ -91,16 +93,26 @@ def test_run_button_renders_per_asset_table(offline):
     # The figures are exactly the core functions' output: nothing recomputed.
     cfg = config_loader.load_config()
     panel = market_data.fetch_panel(cfg, as_of=dt.date(2024, 6, 28))  # test's own fetch
-    expected = compute_asset_risks(
+    snap = compute_snapshot(
         compute_returns(panel, cfg.thresholds.min_observations).returns,
-        cfg.portfolio_tickers,
+        cfg.portfolio.weights,
+        as_of=panel.as_of,
         lookback_days=cfg.portfolio.lookback_days,
         direction_lag_days=cfg.thresholds.direction_lag_days,
     )
     for t in HOLDINGS:
-        assert table.loc[t, "VaR 95%"] == pytest.approx(expected[t].var_95)
-        assert table.loc[t, "Vol 20d"] == pytest.approx(expected[t].vol_20d)
+        assert table.loc[t, "VaR 95%"] == pytest.approx(snap.per_asset[t].var_95)
+        assert table.loc[t, "Vol 20d"] == pytest.approx(snap.per_asset[t].vol_20d)
         assert table.loc[t, "Obs"] == cfg.portfolio.lookback_days
+
+    # Row 1 portfolio cards and the correlation matrix, from the same snapshot.
+    cards = {m.label: m.value for m in at.main.metric}
+    assert cards["Portfolio VaR 95% (historical)"] == f"{snap.portfolio.portfolio_var_95:.2%}"
+    assert cards["VaR 95% (var-cov)"] == f"{snap.portfolio.portfolio_var_95_vcv:.2%}"
+    assert cards["Diversification benefit"] == f"{snap.portfolio.diversification_benefit:.2%}"
+    corr = at.main.dataframe[1].value
+    assert list(corr.index) == HOLDINGS == list(corr.columns)  # no context tickers
+    pd.testing.assert_frame_equal(corr, snap.portfolio.correlation_matrix, check_names=False)
 
     # A later widget change redraws the stored result without fetching again.
     at.sidebar.multiselect[0].unselect("VaR 99%").run()
@@ -120,3 +132,21 @@ def test_short_holding_shows_error_not_crash(offline):
     assert any("NVDA" in e.value for e in at.error)  # InsufficientHistoryError
     assert any("NVDA" in w.value for w in at.warning)  # listed as unavailable
     assert len(at.main.dataframe) == 0  # no per-asset table on a failed run
+
+
+def test_negative_diversification_benefit_is_displayed_not_raised(offline, monkeypatch):
+    real = risk.compute_snapshot
+
+    def negative_benefit(*a, **kw):
+        snap = real(*a, **kw)
+        p = dataclasses.replace(snap.portfolio, diversification_benefit=-0.0012)
+        return dataclasses.replace(snap, portfolio=p)
+
+    monkeypatch.setattr(risk, "compute_snapshot", negative_benefit)
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.sidebar.button(key="run").click().run()
+
+    assert not at.exception and not at.error
+    assert any("isn't subadditive" in w.value for w in at.warning)
+    assert {m.label: m.value for m in at.main.metric}["Diversification benefit"] == "-0.12%"
+    assert len(at.main.dataframe) == 2  # the rest of the page still renders

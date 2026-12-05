@@ -1641,10 +1641,14 @@ Implementation notes:
   nodes — a cached "commit" verdict is a lie about a fresh draft.
 - Run the graph in a `st.spinner`; render from the returned final state.
   *Until the graph exists (T3.3)*, Run calls the stages directly:
-  `fetch_panel` → `compute_returns` → `compute_asset_risks`, collected into
-  a dict shaped like `RiskPilotState` (§9: `panel`, `returns`, `errors`,
-  plus `per_asset` until `snapshot` exists in T2.3). T3.3 replaces that call
-  with the graph invocation; the renderers stay. The last result is kept in
+  `fetch_panel` → `compute_returns` → `compute_snapshot`, collected into a
+  dict shaped like `RiskPilotState` (§9: `panel`, `returns`, `snapshot`,
+  `errors`). T3.3 replaces that call with the graph invocation; the
+  renderers stay. Row 1's cards so far: historical VaR 95% and 99%, var-cov
+  VaR 95% with `vcv_divergence`, portfolio vol and diversification benefit
+  (#Anom arrives with T2.5). A negative historical benefit shows a warning
+  on the page (§10.2). Row 2's correlation heatmap is a formatted table for
+  now. The last result is kept in
   `st.session_state`, so later widget changes redraw it without rerunning.
 - The sidebar also has a point-in-time toggle and date (`as_of`, §16). The
   lookback input overrides `portfolio.lookback_days` for that run only. The

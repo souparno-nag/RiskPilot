@@ -1,8 +1,9 @@
 """RiskPilot dashboard (Design §13). Renders results; computes no risk numbers.
 
-Minimal T2.2 version: a sidebar, a Run button and the per-asset metrics
-table. Until the LangGraph pipeline exists (T3.3), Run calls the stages
-directly: ``fetch_panel`` → ``compute_returns`` → ``compute_asset_risks``.
+So far: a sidebar, a Run button, portfolio metric cards, the per-asset
+table and the correlation matrix, all read from the `RiskSnapshot`. Until
+the LangGraph pipeline exists (T3.3), Run calls the stages directly:
+``fetch_panel`` → ``compute_returns`` → ``compute_snapshot``.
 Every figure comes from ``riskpilot.core``; this file only arranges and
 formats them.
 
@@ -35,7 +36,7 @@ import streamlit as st  # noqa: E402
 from riskpilot.adapters import config_loader, market_data  # noqa: E402
 from riskpilot.core import returns as core_returns  # noqa: E402
 from riskpilot.core import risk  # noqa: E402
-from riskpilot.models import AssetRisk, MarketPanel  # noqa: E402
+from riskpilot.models import AssetRisk, MarketPanel, PortfolioRisk  # noqa: E402
 
 RESULT_KEY = "riskpilot_result"
 
@@ -74,7 +75,7 @@ def _cache_key(cfg: config_loader.RiskPilotConfig, as_of: dt.date | None) -> tup
 
 
 def run_pipeline(cfg: config_loader.RiskPilotConfig, as_of: dt.date | None) -> dict:
-    """Fetch → returns → per-asset risk. Returns a state-shaped dict (§9).
+    """Fetch → returns → `RiskSnapshot`. Returns a state-shaped dict (§9).
 
     A holding without enough history ends the run with its message in
     ``errors``, as the graph's data stage will (§10.1, §17).
@@ -91,9 +92,10 @@ def run_pipeline(cfg: config_loader.RiskPilotConfig, as_of: dt.date | None) -> d
         panel=result.panel,
         returns=result.returns,
         dropped=result.dropped,
-        per_asset=risk.compute_asset_risks(
+        snapshot=risk.compute_snapshot(
             result.returns,
-            cfg.portfolio_tickers,
+            {t: cfg.portfolio.weights[t] for t in cfg.portfolio_tickers},
+            as_of=result.panel.as_of,
             lookback_days=cfg.portfolio.lookback_days,
             direction_lag_days=cfg.thresholds.direction_lag_days,
         ),
@@ -161,19 +163,67 @@ def render_data_status(panel: MarketPanel, cfg: config_loader.RiskPilotConfig) -
         st.warning(f"Unavailable tickers:\n{lines}")
 
 
+def render_portfolio(p: PortfolioRisk, lag_days: int) -> None:
+    """Row 1 (§13): portfolio cards. Deltas are `PortfolioRisk.change`, as is."""
+    cols = st.columns(5)
+    cols[0].metric(
+        "Portfolio VaR 95% (historical)", f"{p.portfolio_var_95:.2%}",
+        f"{p.change['portfolio_var_95']:+.2%} vs {lag_days}d ago", delta_color="inverse",
+    )  # fmt: skip
+    cols[1].metric(
+        "VaR 95% (var-cov)", f"{p.portfolio_var_95_vcv:.2%}",
+        f"divergence {p.vcv_divergence:+.2%}", delta_color="off",
+    )  # fmt: skip
+    cols[2].metric("Portfolio VaR 99% (historical)", f"{p.portfolio_var_99:.2%}")
+    cols[3].metric(
+        "Portfolio vol (annualized)", f"{p.portfolio_vol:.2%}",
+        f"{p.change['portfolio_vol']:+.2%}", delta_color="inverse",
+    )  # fmt: skip
+    cols[4].metric(
+        "Diversification benefit", f"{p.diversification_benefit:.2%}",
+        f"{p.change['diversification_benefit']:+.2%}",
+    )  # fmt: skip
+    if p.diversification_benefit < 0:
+        st.warning(
+            f"The historical diversification benefit is negative "
+            f"({p.diversification_benefit:.2%}): the portfolio's VaR exceeds the weighted "
+            "sum of its holdings' VaRs. Historical VaR is a quantile and isn't subadditive, "
+            "so this can happen on correct data; it is a result, not an error."
+        )
+    if p.vcv_divergence > 0:
+        st.caption(
+            "Var-cov VaR is below historical VaR: the window's loss tail is heavier than a "
+            "normal distribution with the same volatility (design §10.2)."
+        )
+
+
 def render_result(state: dict, cfg: config_loader.RiskPilotConfig, var_fields: list[str]) -> None:
     render_data_status(state["panel"], cfg)
     for err in state["errors"]:
         st.error(err)
-    if "per_asset" not in state:
+    if "snapshot" not in state:
         return
-    st.subheader("Per-asset risk")
-    st.caption(
-        f"Historical VaR and volatility over the last {state['lookback_days']} trading days "
-        f"(1-day VaR, loss as a positive fraction; volatility annualized). "
-        f"Δ columns: change vs {cfg.thresholds.direction_lag_days} trading days earlier."
-    )
-    st.dataframe(_styled(asset_table(state["per_asset"], cfg.portfolio.weights, var_fields)))
+    snap = state["snapshot"]
+    lag = cfg.thresholds.direction_lag_days
+    st.subheader("Portfolio")
+    render_portfolio(snap.portfolio, lag)
+
+    left, right = st.columns([3, 2])
+    with left:
+        st.subheader("Per-asset risk")
+        st.caption(
+            f"Historical VaR and volatility over the last {state['lookback_days']} trading "
+            f"days (1-day VaR, loss as a positive fraction; volatility annualized). "
+            f"Δ columns: change vs {lag} trading days earlier."
+        )
+        st.dataframe(_styled(asset_table(snap.per_asset, snap.portfolio.weights, var_fields)))
+    with right:
+        st.subheader("Correlation")
+        st.caption(
+            f"Mean pairwise correlation {snap.portfolio.mean_pairwise_corr:.2f} "
+            f"({snap.portfolio.change['mean_pairwise_corr']:+.2f} vs {lag}d ago)."
+        )
+        st.dataframe(snap.portfolio.correlation_matrix.style.format("{:.2f}"))
 
 
 # --------------------------------------------------------------------------

@@ -133,12 +133,14 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Variance-covariance VaR (**secondary comparison figure**) + `vcv_divergence`
 - [x] Correlation and covariance matrices, `diversification_benefit`, `mean_pairwise_corr`
 - [x] `PortfolioRisk.change` for `portfolio_var_95`, `portfolio_vol`, `diversification_benefit`, `mean_pairwise_corr`
-- [~] **Do not assert** the historical `diversification_benefit > 0`. Historical VaR isn't subadditive, so it can be slightly negative on correct code; warn and display instead
-  > Warns via `logging` (`test_negative_historical_benefit_warns_not_raises`); dashboard display not done yet.
+- [x] **Do not assert** the historical `diversification_benefit > 0`. Historical VaR isn't subadditive, so it can be slightly negative on correct code; warn and display instead
+  > Logs a warning (`test_negative_historical_benefit_warns_not_raises`), and the dashboard shows the figure with an on-page warning (`test_negative_diversification_benefit_is_displayed_not_raised`). The dashboard now renders the full `RiskSnapshot`: portfolio cards, per-asset table, correlation matrix.
 - [x] Assert the **parametric** benefit `1.645 × (Σ wᵢσᵢ − √(wᵀΣw)) ≥ 0`, with σᵢ looked up by ticker (catches matrix misalignment; guaranteed by the triangle inequality)
   > Note: uses `|wᵢ|` (identical for long-only; still valid if a short is ever configured) and raises `PortfolioAlignmentError`, not a bare `assert` (Design §10.2).
 - [x] Tests: `test_portfolio_var_diversification`, `test_portfolio_var_perfect_correlation`, `test_portfolio_var_method_consistency`, `test_vcv_diversification_nonnegative`, `test_context_ticker_excluded_from_portfolio_math`
   > In `tests/test_portfolio_risk.py`, plus supporting tests for the change recompute, the lookback window, negative benefit, gaps, weights and snapshot assembly.
+
+> Done-when checked 2026-12-05. Normal data: var-cov/historical between 0.88 and 1.15 across 200 seeds (mean 1.01). Fat-tailed data: var-cov reads lower on crash-type (negatively skewed) data on 200/200 seeds, with a gap of at least 32% of VaR. **Caveat:** on *symmetric* fat tails (Student-t) var-cov at 95% reads *higher*, because the 5% quantile sits inside the body. Design §10.2 now says so, and `test_symmetric_fat_tails_do_not_make_vcv_read_lower_at_95` pins it. The real cached panel (to 2026-11-27) shows exactly that: historical 1.86% vs var-cov 2.15% at 95%, despite excess kurtosis of 4–15. The alignment check passed on real data, and the snapshot held only the 5 holdings.
 
 **Done when:** on synthetic normal data the two methods nearly agree; on fat-tailed data var-cov reads lower.
 
