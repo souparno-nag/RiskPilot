@@ -21,8 +21,9 @@ As of 2026-12-05, Phase 0 (T0.1 repo skeleton, T0.2 config loader),
 Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns), T2.1
 (single-asset risk), T2.3 (portfolio risk + `RiskSnapshot`), T2.4
 (backtest) and T2.5 (anomaly detection) are done, as is T2.2 (dashboard,
-confirmed by the user's `streamlit run`), so Phase 2 is complete. Next is
-T3.1 (state and deterministic routers). `tasks.md` is authoritative: if this
+confirmed by the user's `streamlit run`), so Phase 2 is complete. T3.1
+(state and deterministic routers) is done except `fat_tail_kurtosis` tuning,
+which waits for the eval set (T7.2). Next is T3.2 (escalation router). `tasks.md` is authoritative: if this
 line disagrees with it, trust `tasks.md` and fix this line.
 
 What's in place and expected by later tasks:
@@ -66,6 +67,11 @@ What's in place and expected by later tasks:
   `iforest_escalation_percentile` (0.005) is a fraction, while
   `np.percentile` takes 0–100. `iforest_contamination` 0.02 was chosen from
   the README sensitivity table.
+- **State and routers:** `riskpilot.graph.state` has `RiskPilotState` and
+  `InvestigationState` (design §9). Routers in `graph/routers.py` and nodes
+  in `graph/nodes.py` take `(state, cfg)`. Bind `cfg` with
+  `functools.partial` when wiring (design §11). `data_quality_router`'s
+  `"abort"` goes to the `abort_run` node, which writes the error, then END.
 - **Dashboard:** `app/dashboard.py` runs fetch → returns → snapshot on Run
   (no graph yet) and renders the snapshot. Tests use Streamlit's `AppTest`
   offline (`tests/test_dashboard.py`).

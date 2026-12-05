@@ -1088,46 +1088,73 @@ writer (max 2 retries) before rendering with flags.
 
 ## 11. Router logic (`graph/routers.py`)
 
-### 11.1 `data_quality_router(state) -> str`
+Routers are pure functions of `(state, cfg)`: no LLM, no I/O, no state
+writes. `cfg` is the run's `RiskPilotConfig`, which is not part of
+`RiskPilotState`; `graph/build.py` binds it with `functools.partial`, so
+LangGraph sees a one-argument edge function. Nodes that need config take it
+the same way.
+
+### 11.1 `data_quality_router(state, cfg) -> str`
 
 ```
 lag = cfg.cache.max_data_lag_business_days          # 3
-missing = portfolio tickers absent, or below min_observations
+missing = short_holdings(panel, min_observations)   # core/returns.py;
+                                                    # every holding if no panel
 if state["refetch_count"] >= 1:                     # loop guard
     return "abort" if missing else "proceed"
 if prices is None or len(prices) == 0:   return "refetch"
 if missing:                              return "refetch"
-if last_date < as_of - lag business days: return "refetch"  # stale cache
-if any column is constant over 5+ days:  return "refetch"   # frozen feed
+if is_stale(panel.last_data_date, as_of, lag): return "refetch"  # stale cache
+if a holding's last 5 prices are equal:  return "refetch"   # frozen feed
 return "proceed"
 ```
+"missing" is `core.returns.short_holdings`, the exact check `compute_returns`
+raises `InsufficientHistoryError` on, so the router and the returns step
+agree on which holding is unusable. "Stale" is `market_data.is_stale` on
+`panel.last_data_date` (the stalest holding's last priced date, §10.0).
+
+**Frozen feed** (`FROZEN_FEED_DAYS = 5` in `graph/routers.py`) means a
+holding's *trailing* five valid prices are identical: a feed that stopped
+updating and repeats its last value, which a refetch can fix. A flat stretch
+deeper in the window that has since moved again is history, not a frozen
+feed, and doesn't trigger a refetch.
+
+After the single refetch, staleness and frozen feeds no longer matter: the
+run proceeds on the best data available. Only a still-missing holding stops
+it.
 Staleness is measured from `state["as_of"]`, not today — otherwise every
 historical eval case reads as stale and triggers a pointless refetch. The lag
 comes from the same config value the cache uses, so the router and the cache
 can't disagree about what "stale" means. Only portfolio tickers are checked;
 context tickers are exempt (requirements §4.1).
 
-`"abort"` routes to END with the missing holdings in `state["errors"]`.
+`"abort"` routes to the `abort_run` node (`graph/nodes.py`), which writes
+one error to `state["errors"]` naming every missing holding with its
+observation count and the adapter's `unavailable` reason (the same message as
+`InsufficientHistoryError`), then goes to END. The edge itself can't write
+state.
 Portfolio math without a holding would mean renormalizing the weights, and
 §16 forbids that, so the run stops with a clear error instead of producing
 quietly wrong numbers.
 
-### 11.2 `anomaly_method_router(state) -> str`
+### 11.2 `anomaly_method_router(state, cfg) -> str`
 
 ```
 n      = min(asset.n_observations for asset in snapshot.per_asset.values())
 kurt   = max(asset.excess_kurtosis for ...)
 miscal = any(r.status == "miscalibrated" for r in backtest.values())
 
-if n < 250:                                return "zscore"  # too few rows
-                                                            # to fit a forest
+if n < cfg.min_observations:               return "zscore"  # too few rows
+                                                            # (250) to fit
+                                                            # a forest
 if kurt > cfg.fat_tail_kurtosis or miscal: return "both"    # fat tails / bad
                                                             # VaR → look harder
 return "zscore"                                             # near-normal:
                                                             # z-score is valid
 ```
 `"both"` dispatches the `zscore` and `iforest` nodes in parallel; both
-append to the `anomalies` reducer.
+append to the `anomalies` reducer. A NaN kurtosis (a constant series) is
+skipped in the max: it says nothing about fat tails.
 
 **Why there is no iforest-only branch.** An earlier draft returned
 `"iforest"` by default. That contradicted the router's own rationale (below):

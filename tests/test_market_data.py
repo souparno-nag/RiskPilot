@@ -10,6 +10,7 @@ import pytest
 
 from riskpilot.adapters import market_data as md
 from riskpilot.adapters.config_loader import load_config
+from riskpilot.graph.routers import data_quality_router
 
 TZ = dt.timezone.utc
 NOW = dt.datetime(2026, 11, 27, 22, 0, tzinfo=TZ)  # Friday evening, after the close
@@ -179,6 +180,9 @@ def test_historical_run_not_flagged_stale(cfg, tmp_path):
     assert not md.is_stale(
         panel.last_data_date, as_of, cfg.thresholds.cache.max_data_lag_business_days
     )
+    # The router shares that rule, measured from the run's as_of, not the clock.
+    state = {"panel": panel, "as_of": as_of, "refetch_count": 0}
+    assert data_quality_router(state, cfg) == "proceed"
 
 
 # --------------------------------------------------------------------------

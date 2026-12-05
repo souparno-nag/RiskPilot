@@ -193,13 +193,18 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] `graph/state.py`: `RiskPilotState` + `InvestigationState`
 - [x] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
   > Also `hypothesis_trace` (§9.1). `tests/test_state.py` pins the exact reducer keys and runs a real parallel fan-in.
-- [ ] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers; `"abort"` if a holding is still missing after the refetch)
-- [ ] Test: `test_missing_portfolio_ticker_aborts_run`
+- [x] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers; `"abort"` if a holding is still missing after the refetch)
+- [x] Test: `test_missing_portfolio_ticker_aborts_run`
   > Note from T1.3: compute "missing" with `core.returns.short_holdings(panel, min_observations)` (absent or below `min_observations`).
   > Note from T1.2: extend `test_historical_run_not_flagged_stale` to assert the router returns `"proceed"`. Use `market_data.is_stale` / `business_days_behind` so the router and the cache share one staleness rule.
-- [ ] `anomaly_method_router` — two outputs, `"zscore"` (near-normal or low sample) and `"both"` (fat tails or miscalibrated); must **not** branch on `inconclusive`
+  > Done: `graph/routers.py` uses `short_holdings` and `is_stale` directly, and `test_historical_run_not_flagged_stale` now asserts `"proceed"`. The abort test runs a small real LangGraph data stage (stub fetch/refetch/compute_risk, real router and `abort_run` node in `graph/nodes.py`): fetch → refetch → abort, error names XOM and its adapter reason, `compute_risk` never runs, weights unchanged. Routers take `(state, cfg)`, and T3.3 binds `cfg` with `functools.partial`. "Frozen feed" = a holding's trailing 5 prices equal. Design §11 updated for all three. Supporting tests in `tests/test_routers.py` (stale/frozen refetch once then proceed, context tickers exempt, short holding aborts with its row count).
+- [x] `anomaly_method_router` — two outputs, `"zscore"` (near-normal or low sample) and `"both"` (fat tails or miscalibrated); must **not** branch on `inconclusive`
 - [ ] `fat_tail_kurtosis` tuned on the eval set so the router actually splits cases
-- [ ] Tests: `test_router_low_sample`, `test_router_near_normal_zscore`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`
+  > Waiting on `eval/cases.yaml` (T7.2); tune it there and report the branch split (§11.2). Early read on cached real data (2026-12-05): the max holding excess kurtosis over 504-day windows ending monthly 2016–2026 (127 overlapping windows) has a median of 10.7. On kurtosis alone, 6.0 → 75% `"both"`, 10 → 57%, 12 → 30%. Miscalibration only adds to `"both"`, so 6.0 is likely near or over the ~85% guard on a high-vol-heavy eval set.
+- [x] Tests: `test_router_low_sample`, `test_router_near_normal_zscore`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`
+  > In `tests/test_routers.py`. The low-sample cutoff is `min_observations` (250) from config rather than a literal (design §11.2).
+
+> Next: T3.1 is done except `fat_tail_kurtosis` tuning, which needs the eval set (T7.2). T3.2 can start.
 
 ### T3.2 Escalation router ⭐
 - [ ] Three eligibility paths (Design §11.3):

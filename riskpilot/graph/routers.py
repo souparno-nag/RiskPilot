@@ -1,0 +1,148 @@
+"""Deterministic conditional-edge functions (Design §11).
+
+These are rule-based branches, not agentic judgment: no LLM call, no I/O, and
+no state writes (a conditional edge can only choose where to go next). Each
+takes the state plus the run's `RiskPilotConfig`; ``graph/build.py`` binds the
+config with ``functools.partial`` so LangGraph sees a one-argument function.
+
+The data-quality rules are deliberately not re-derived here:
+
+- "missing" is `core.returns.short_holdings`, the same check
+  `compute_returns` raises `InsufficientHistoryError` on, so the router and
+  the returns step can never disagree about which holding is unusable;
+- "stale" is `adapters.market_data.is_stale` with
+  ``cache.max_data_lag_business_days``, the same rule and the same config
+  value the cache uses.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from typing import Literal
+
+from riskpilot.adapters.config_loader import RiskPilotConfig
+from riskpilot.adapters.market_data import is_stale
+from riskpilot.core.returns import short_holdings
+from riskpilot.graph.state import RiskPilotState
+from riskpilot.models import MarketPanel
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "FROZEN_FEED_DAYS",
+    "DataQualityRoute",
+    "AnomalyMethod",
+    "missing_holdings",
+    "frozen_holdings",
+    "data_quality_router",
+    "anomaly_method_router",
+]
+
+FROZEN_FEED_DAYS = 5
+"""A holding whose last this-many prices are identical is a frozen feed (§11.1)."""
+
+DataQualityRoute = Literal["refetch", "proceed", "abort"]
+AnomalyMethod = Literal["zscore", "both"]
+
+
+# --------------------------------------------------------------------------
+# data_quality_router (§11.1)
+# --------------------------------------------------------------------------
+
+
+def missing_holdings(panel: MarketPanel | None, cfg: RiskPilotConfig) -> dict[str, int]:
+    """Holdings that are absent or below ``min_observations``, with their counts.
+
+    `short_holdings` on the panel; with no panel at all, every holding is
+    missing with 0 observations.
+    """
+    if panel is None:
+        return {t: 0 for t in cfg.portfolio_tickers}
+    return short_holdings(panel, cfg.thresholds.min_observations)
+
+
+def frozen_holdings(panel: MarketPanel, days: int = FROZEN_FEED_DAYS) -> list[str]:
+    """Holdings whose last ``days`` valid prices are all equal.
+
+    Checks the *trailing* prices: a feed that has stopped updating repeats
+    its last value, and that is what a refetch can fix. Context tickers are
+    exempt, like every other data-quality trigger (requirements §4.1).
+    """
+    frozen = []
+    for t in panel.portfolio_tickers:
+        if t not in panel.adj_close.columns:
+            continue  # absent holdings are `missing`, not frozen
+        tail = panel.adj_close[t].dropna().iloc[-days:]
+        if len(tail) == days and tail.nunique() == 1:
+            frozen.append(t)
+    return frozen
+
+
+def data_quality_router(state: RiskPilotState, cfg: RiskPilotConfig) -> DataQualityRoute:
+    """``"proceed"``, a single ``"refetch"``, or ``"abort"`` after the refetch.
+
+    Only holdings are checked: a missing, stale or frozen context ticker
+    never triggers a refetch or an abort. Staleness is measured from
+    ``state["as_of"]``, never the clock, so a historical run with data
+    through its ``as_of`` proceeds.
+
+    Once ``refetch_count`` reaches 1 the only question left is whether any
+    holding is still missing: if so ``"abort"`` (the run stops rather than
+    renormalizing the weights, §16), otherwise ``"proceed"``, even if the
+    data is still stale or frozen.
+    """
+    panel = state.get("panel")
+    missing = missing_holdings(panel, cfg)
+
+    if state.get("refetch_count", 0) >= 1:  # loop guard: one refetch only
+        if missing:
+            logger.warning("aborting: holdings still missing after refetch: %s", missing)
+            return "abort"
+        return "proceed"
+
+    if panel is None or len(panel.adj_close) == 0:
+        logger.info("refetch: empty panel")
+        return "refetch"
+    if missing:
+        logger.info("refetch: missing holdings %s", missing)
+        return "refetch"
+    as_of = state.get("as_of") or panel.as_of  # the panel records the same requested date
+    if is_stale(panel.last_data_date, as_of, cfg.thresholds.cache.max_data_lag_business_days):
+        logger.info("refetch: last data %s is stale for as_of %s", panel.last_data_date, as_of)
+        return "refetch"
+    frozen = frozen_holdings(panel)
+    if frozen:
+        logger.info("refetch: frozen feed for %s", frozen)
+        return "refetch"
+    return "proceed"
+
+
+# --------------------------------------------------------------------------
+# anomaly_method_router (§11.2)
+# --------------------------------------------------------------------------
+
+
+def anomaly_method_router(state: RiskPilotState, cfg: RiskPilotConfig) -> AnomalyMethod:
+    """``"both"`` (z-score + isolation forest) on fat tails or a miscalibrated VaR.
+
+    Otherwise ``"zscore"``: z-score is valid on near-normal data, and a
+    sample below ``min_observations`` is too small to fit a forest. There is
+    no forest-only branch (§11.2). Only ``"miscalibrated"`` counts:
+    ``"inconclusive"`` means the backtest couldn't tell, and routing on it
+    would route on noise.
+    """
+    assets = state["snapshot"].per_asset.values()
+    n = min(a.n_observations for a in assets)
+    # A constant series has NaN kurtosis; it says nothing about fat tails.
+    kurt = max(
+        (a.excess_kurtosis for a in assets if math.isfinite(a.excess_kurtosis)),
+        default=-math.inf,
+    )
+    miscal = any(r.status == "miscalibrated" for r in (state.get("backtest") or {}).values())
+
+    if n < cfg.thresholds.min_observations:
+        return "zscore"
+    if kurt > cfg.thresholds.fat_tail_kurtosis or miscal:
+        return "both"
+    return "zscore"
