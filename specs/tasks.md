@@ -323,7 +323,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] **`inconclusive` explicitly stated as a correct answer** — without this the model always manufactures a confident hypothesis to fill the schema
 - [x] 60s per-investigation timeout
 - [x] `eval/investigator_log.jsonl` instrumentation **from the first run**
-- [ ] Manual smoke test on Mar 2020 (expect `market_wide`) and a single-stock gap (expect `idiosyncratic`)
+- [x] Manual smoke test on Mar 2020 (expect `market_wide`) and a single-stock gap (expect `idiosyncratic`)
+  > Expectations partly met: NVDA 2020 `market_wide` ✓; JPM 2020 `regime_change` ✗ (see run 3); NVDA 2018-11-16 held `idiosyncratic` every turn but timed out at 150 s, so it never concluded (under the timeout rule it now records `idiosyncratic`/medium).
 
 **Done when:** two escalated tickers in one run produce visibly different evidence chains. That divergence is the proof the loop does real work.
 
@@ -332,7 +333,15 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Run 1 (user, 2026-12-05, `nvidia/nemotron-3-ultra-550b-a55b:free`, 2020-03-20, NVDA + JPM): both hit the 60 s timeout (`terminated_by="error"`, so `inconclusive`). The wrapper stopped waiting with a call in flight. 7 calls completed, 8–25 s each (mean ≈ 13 s), so 60 s fits only about 4 calls on this model. All tool args were valid. Working hypotheses went `market_wide` → `regime_change` for both, after the peer correlation and the clustered backtest. Tool sequences: NVDA benchmark → peers → vol; JPM the same plus `check_breach_clustering`. They differ only because JPM fit one more call before the timeout, so this does not convincingly meet the Done-when.
 > Run 2 (user, 2026-12-05, same model, 2018-11-16, NVDA, one-off `--timeout 150`): timed out again. 5 calls took 12–35 s each (mean ≈ 21 s), and a 6th was still in flight after more than 43 s. The working hypothesis was `idiosyncratic` on every turn (low, then medium), which is the expected answer, but the timeout records it as `inconclusive`. Chain: benchmark → peers → vol → volume → drawdown. In all three investigations so far, the first three calls were the same (benchmark → peers → vol). Choices diverge from call 4: JPM 2020 (clustered breaches) → `check_breach_clustering`; NVDA 2018 (independent breaches) → volume, then drawdown.
 > Decided (user): keep `timeout_seconds` 60 and the free model. A timeout now keeps the latest working hypothesis and confidence, as the cap does (`timed_out` in `InvestigationState`; still `terminated_by="error"`). A failed call or an unusable reply stays `inconclusive`. Design §9.1, §12.0 and §17 updated. Under this rule, run 2 would have recorded `idiosyncratic` (medium), and run 1 `regime_change` (medium) for both tickers.
-> Blocked: the smoke box and the Done-when. At 60 s this model ends around call 4, and in all three investigations the tool choices only diverge from call 4. So a March 2020 re-run at 60 s will most likely show the same benchmark → peers → vol prefix again. The user decides: a one-off longer `--timeout` run, accepting the across-run divergence, or leaving it open. Live runs need the user's go-ahead. The user runs them: `.venv/bin/python eval/investigator_smoke.py --as-of 2020-03-20 --max-investigations 2 --live`, then `... --as-of 2018-11-16 --live`.
+> Run 3 (user, 2026-12-05, same model, 2020-03-20, NVDA + JPM, one-off `--timeout 300`; config stays 60 s): both concluded, with no timeout. NVDA `market_wide` (high), 4 calls, 98 s. JPM `regime_change` (high), 5 calls, 184 s. 11 calls at about 26 s each.
+>   NVDA: benchmark → peers(window 20) → vol → `check_breach_clustering`.
+>   JPM: benchmark → peers(window 60) → vol → `check_volume_profile` → `find_historical_analogs`.
+>   **Done-when met:** the two tickers' chains differ in the peer window and from call 4 on, and they reach different conclusions. Caveat: the model opens every investigation the same way (benchmark → peers → vol).
+> Findings for later tasks:
+>   (1) JPM moved `market_wide` → `regime_change` after reading `check_volume_profile`, whose summary rounds a ratio of 1.4992 to "1.50" next to "NOT volume-confirmed". The flag is correct, but the text reads as a contradiction. The summary format is T4.1's: not fixed here, raised with the user.
+>   (2) Both reasonings name COVID-19, which no tool returned: outside knowledge. The commentary guardrail (T6.2 check 4) has to catch it if the writer repeats it.
+>   (3) In March 2020 the line between `market_wide` and `regime_change` is blurred: the T7.2 eval measures it.
+>   (4) On this free model a 60 s timeout ends most investigations early. The user chose to keep 60 s and the model. The user runs them: `.venv/bin/python eval/investigator_smoke.py --as-of 2020-03-20 --max-investigations 2 --live`, then `... --as-of 2018-11-16 --live`.
 
 > ⚠️ Turn logging on now. Every investigator metric in the eval is reconstructed from this file; retrofitting means re-running everything.
 

@@ -29,9 +29,8 @@ Phase 4 is done: T4.1 (diagnostic tools, confirmed on real data by the
 user's `eval/diagnostics_check.py` runs), T4.2 (OpenRouter adapter, mocked
 HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
 (guardrail checks 1–3). In Phase 5, T5.1 (investigator subgraph, mocked
-LLM) and T5.2 (`Send` fan-out) are done. T5.3 (real LLM + prompt) is built
-and both live smoke runs are done; its Done-when waits on the user's
-decision (see the T5.3 notes in `tasks.md`). `tasks.md`
+LLM), T5.2 (`Send` fan-out) and T5.3 (real LLM + prompt, three live smoke
+runs by the user) are done, so Phase 5 is complete. Next is Phase 6 (T6.1). `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
