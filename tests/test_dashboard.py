@@ -1,4 +1,4 @@
-"""T2.2: minimal dashboard. Offline: prices come from a fake downloader."""
+"""T2.2/T3.3: dashboard, with Run invoking the graph. Offline: fake downloader."""
 
 from __future__ import annotations
 
@@ -155,3 +155,33 @@ def test_negative_diversification_benefit_is_displayed_not_raised(offline, monke
     assert any("isn't subadditive" in w.value for w in at.warning)
     assert {m.label: m.value for m in at.main.metric}["Diversification benefit"] == "-0.12%"
     assert len(at.main.dataframe) == 2  # the rest of the page still renders
+
+
+def test_run_invokes_the_graph(offline):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.sidebar.button(key="run").click().run()
+
+    assert not at.exception and not at.error
+    state, cfg = at.session_state["riskpilot_result"]
+    # Every deterministic stage's output is in the stored state, not just the snapshot.
+    assert list(state["snapshot"].per_asset) == HOLDINGS
+    assert list(state["backtest"]) == HOLDINGS
+    assert state["anomaly_method"] in ("zscore", "both")
+    assert state["merged_anomalies"] is not None
+    assert state["escalated_tickers"] == [e.ticker for e in state["escalations"]]
+    assert state["refetch_count"] == 0 and state["errors"] == []
+
+
+def test_missing_holding_refetches_once_bypassing_cache(offline):
+    def missing_nvda(tickers, start, end):
+        return {t: f for t, f in fake_downloader(tickers, start, end).items() if t != "NVDA"}
+
+    offline.downloader = missing_nvda
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.sidebar.button(key="run").click().run()
+
+    assert not at.exception
+    assert [c.get("refresh", False) for c in offline.calls] == [False, True]
+    state, _ = at.session_state["riskpilot_result"]
+    assert state["refetch_count"] == 1 and "snapshot" not in state
+    assert "NVDA" in state["errors"][0]

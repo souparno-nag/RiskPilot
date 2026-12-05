@@ -231,6 +231,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
   > All deterministic nodes are in `graph/nodes.py`. `escalation_router` returns `END` until T5.2 adds the `Send` fan-out (design §12.0). New state key `merged_anomalies`, written once by the merge node, because the `anomalies` reducer can't be overwritten. `select_escalations` now reads it instead of merging the raw list (design §9, §11.3). Wiring choices are in design §4.
 - [x] Runs headless end-to-end producing snapshot + backtest + anomalies + escalation list
   > `tests/test_build.py`, offline. Covers the full run with an injected NVDA crash that escalates, node order ending at `select_escalations`, missing holding → refetch → abort before `compute_risk`, stale holding → one refetch then proceed, missing context ticker doesn't stop the run, the `"both"` branch runs the forest beside z-score with a single merge, a low sample runs z-score only, and `main()` prints.
+- [x] Dashboard Run invokes the graph instead of calling the stages directly (added at the user's request, 2026-12-05)
+  > `build.run` with a Streamlit-cached fetch; the router's refetch bypasses that cache. Renderers are unchanged. Tests: `test_run_invokes_the_graph`, `test_missing_holding_refetches_once_bypassing_cache` in `tests/test_dashboard.py`. Design §13 updated. Not yet confirmed in a browser with `streamlit run`.
 
 **Done when:** `python -m riskpilot.graph.build` prints a full deterministic result.
 

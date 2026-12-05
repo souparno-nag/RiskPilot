@@ -1,15 +1,15 @@
 """RiskPilot dashboard (Design §13). Renders results; computes no risk numbers.
 
 So far: a sidebar, a Run button, portfolio metric cards, the per-asset
-table and the correlation matrix, all read from the `RiskSnapshot`. Until
-the LangGraph pipeline exists (T3.3), Run calls the stages directly:
-``fetch_panel`` → ``compute_returns`` → ``compute_snapshot``.
-Every figure comes from ``riskpilot.core``; this file only arranges and
-formats them.
+table and the correlation matrix, all read from the `RiskSnapshot`. Run
+invokes the deterministic LangGraph pipeline (`riskpilot.graph.build`) and
+renders its final state. Every figure comes from ``riskpilot.core`` via that
+state; this file only arranges and formats them.
 
 Rules from §13:
 
 - ``@st.cache_data(ttl=3600)`` sits on the price fetch and nothing else.
+  The graph gets that cached fetch; the router's single refetch bypasses it.
 - Streamlit reruns this script top to bottom on every widget change, so the
   pipeline runs only when Run is clicked, never on load. The last result is
   kept in ``st.session_state`` and redrawn on later reruns.
@@ -34,8 +34,8 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from riskpilot.adapters import config_loader, market_data  # noqa: E402
-from riskpilot.core import returns as core_returns  # noqa: E402
 from riskpilot.core import risk  # noqa: E402
+from riskpilot.graph import build  # noqa: E402
 from riskpilot.models import AssetRisk, MarketPanel, PortfolioRisk  # noqa: E402
 
 RESULT_KEY = "riskpilot_result"
@@ -69,38 +69,33 @@ def _cache_key(cfg: config_loader.RiskPilotConfig, as_of: dt.date | None) -> tup
     )
 
 
+def dashboard_fetch(
+    cfg: config_loader.RiskPilotConfig, *, as_of: dt.date | None, refresh: bool = False
+) -> MarketPanel:
+    """The graph's fetch: Streamlit-cached, except the router's refetch.
+
+    ``refresh=True`` (the single refetch, §11.1) skips both caches. It also
+    clears the Streamlit one, so the next Run doesn't get back the panel
+    that triggered the refetch.
+    """
+    if refresh:
+        fetch_panel_cached.clear()
+        return market_data.fetch_panel(cfg, as_of=as_of, refresh=True)
+    return fetch_panel_cached(cfg, _cache_key(cfg, as_of), as_of)
+
+
 # --------------------------------------------------------------------------
-# Pipeline (stand-in for the graph until T3.3)
+# Pipeline: the deterministic graph
 # --------------------------------------------------------------------------
 
 
 def run_pipeline(cfg: config_loader.RiskPilotConfig, as_of: dt.date | None) -> dict:
-    """Fetch → returns → `RiskSnapshot`. Returns a state-shaped dict (§9).
+    """Invoke the graph; returns its final `RiskPilotState`.
 
-    A holding without enough history ends the run with its message in
-    ``errors``, as the graph's data stage will (§10.1, §17).
+    A holding still missing after the refetch ends the run in ``abort_run``
+    with its message in ``errors`` and no snapshot (§11.1, §17).
     """
-    risk.check_metric_config(cfg.thresholds.var_confidence, cfg.thresholds.vol_windows)
-    panel = fetch_panel_cached(cfg, _cache_key(cfg, as_of), as_of)
-    state: dict = {"panel": panel, "lookback_days": cfg.portfolio.lookback_days, "errors": []}
-    try:
-        result = core_returns.compute_returns(panel, cfg.thresholds.min_observations)
-    except core_returns.InsufficientHistoryError as e:
-        state["errors"].append(str(e))
-        return state
-    state.update(
-        panel=result.panel,
-        returns=result.returns,
-        dropped=result.dropped,
-        snapshot=risk.compute_snapshot(
-            result.returns,
-            {t: cfg.portfolio.weights[t] for t in cfg.portfolio_tickers},
-            as_of=result.panel.as_of,
-            lookback_days=cfg.portfolio.lookback_days,
-            direction_lag_days=cfg.thresholds.direction_lag_days,
-        ),
-    )
-    return state
+    return build.run(cfg, as_of=as_of, fetch=dashboard_fetch)
 
 
 # --------------------------------------------------------------------------
@@ -282,7 +277,7 @@ def main() -> None:
         cfg = dataclasses.replace(
             cfg, portfolio=dataclasses.replace(cfg.portfolio, lookback_days=int(lookback))
         )
-        with st.spinner("Fetching prices and computing risk…"):
+        with st.spinner("Running the risk pipeline…"):
             st.session_state[RESULT_KEY] = (run_pipeline(cfg, as_of), cfg)
 
     if RESULT_KEY not in st.session_state:

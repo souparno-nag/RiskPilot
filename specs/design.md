@@ -1777,11 +1777,13 @@ Implementation notes:
 - `@st.cache_data(ttl=3600)` on the price fetch only. Never cache the LLM
   nodes — a cached "commit" verdict is a lie about a fresh draft.
 - Run the graph in a `st.spinner`; render from the returned final state.
-  *Until the graph exists (T3.3)*, Run calls the stages directly:
-  `fetch_panel` → `compute_returns` → `compute_snapshot`, collected into a
-  dict shaped like `RiskPilotState` (§9: `panel`, `returns`, `snapshot`,
-  `errors`). T3.3 replaces that call with the graph invocation; the
-  renderers stay. Row 1's cards so far: historical VaR 95% and 99%, var-cov
+  Since T3.3, Run calls `graph.build.run(cfg, as_of, fetch=dashboard_fetch)`
+  (before that it called the stages directly; the renderers didn't change).
+  `dashboard_fetch` serves the Streamlit-cached panel. For the router's
+  single refetch (`refresh=True`) it bypasses both caches and clears the
+  Streamlit one, so the next Run doesn't get back the panel that triggered
+  the refetch. Backtest, anomalies and escalations are in the stored state
+  but not rendered yet (T7.1). Row 1's cards so far: historical VaR 95% and 99%, var-cov
   VaR 95% with `vcv_divergence`, portfolio vol and diversification benefit
   (#Anom arrives with T2.5). A negative historical benefit shows a warning
   on the page (§10.2). Row 2's correlation heatmap is a formatted table for

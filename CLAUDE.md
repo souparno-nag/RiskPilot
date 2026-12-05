@@ -23,8 +23,9 @@ Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns), T2.1
 (backtest) and T2.5 (anomaly detection) are done, as is T2.2 (dashboard,
 confirmed by the user's `streamlit run`), so Phase 2 is complete. T3.1
 (state and deterministic routers) is done except `fat_tail_kurtosis` tuning,
-which waits for the eval set (T7.2). T3.2 (escalation) is done. Next is
-T3.3 (main graph wiring). `tasks.md` is authoritative: if this
+which waits for the eval set (T7.2). T3.2 (escalation) and T3.3 (main graph
+wiring, dashboard Run invoking the graph) are done, so Phase 3 is complete.
+Next is Phase 4 (T4.1–T4.3, independent). `tasks.md` is authoritative: if this
 line disagrees with it, trust `tasks.md` and fix this line.
 
 What's in place and expected by later tasks:
@@ -74,12 +75,19 @@ What's in place and expected by later tasks:
   `functools.partial` when wiring (design §11). `data_quality_router`'s
   `"abort"` goes to the `abort_run` node, which writes the error, then END.
 - **Escalation:** pure logic in `riskpilot.core.escalation`; the
-  `select_escalations` node merges the raw `anomalies` reducer itself and
-  writes `escalations` + `escalated_tickers`. The `Send`-based
+  `select_escalations` node reads `merged_anomalies` and writes
+  `escalations` + `escalated_tickers`. The `Send`-based
   `escalation_router` is T5.2. `eval/escalation_check.py` runs the
   deterministic pipeline on real data for any `as_of`.
-- **Dashboard:** `app/dashboard.py` runs fetch → returns → snapshot on Run
-  (no graph yet) and renders the snapshot. Tests use Streamlit's `AppTest`
+- **Graph:** `riskpilot.graph.build.build_graph(cfg, fetch=...)` /
+  `run(cfg, as_of=..., fetch=...)` wire every deterministic node (design
+  §4). `escalation_router` returns END for now; T5.2 replaces it with the
+  `Send` fan-out to `investigate`. The merge node writes `merged_anomalies`
+  (the `anomalies` reducer stays raw). Headless:
+  `python -m riskpilot.graph.build [--as-of DATE]`. In tests, pass a fake
+  `fetch` (see `tests/test_build.py`).
+- **Dashboard:** `app/dashboard.py` invokes the graph on Run (with a
+  Streamlit-cached fetch) and renders the snapshot. Tests use Streamlit's `AppTest`
   offline (`tests/test_dashboard.py`).
 - **`llm.model` is `null`.** The OpenRouter model hasn't been chosen. Ask the
   user before the LLM adapter task needs it.
