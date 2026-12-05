@@ -286,6 +286,7 @@ riskpilot/
 │   └── dashboard.py            # Streamlit
 ├── eval/
 │   ├── cases.yaml              # stratified test cases
+│   ├── contamination_sensitivity.py  # §10.4 check → README table (T2.5)
 │   ├── README.md               # case selection methodology
 │   ├── run_eval.py             # LLM-as-Judge harness
 │   ├── reviewer_log.jsonl      # verdict base-rate instrumentation

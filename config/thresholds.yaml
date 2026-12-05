@@ -9,8 +9,8 @@ zscore_threshold: 3.0
 
 fat_tail_kurtosis: 6.0           # TUNE on the eval set — see §11.2;
                                  # 3 would make the router a constant
-iforest_contamination: 0.02      # JUSTIFY, don't default — see §10.4
-                                 # record sensitivity check in README
+iforest_contamination: 0.02      # chosen from the sensitivity check in
+                                 # README.md (2026-12-05), Design §10.4
 iforest_random_state: 42
 
 kupiec_alpha: 0.05

@@ -169,7 +169,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Z-score detector on rolling vol and returns, threshold ±3, severity tiers; baseline = `zscore_window` (60) days before t, excluding t
 - [x] Isolation forest on `[ret, vol_20d, vol_chg, volume_z]`, `random_state=42`
   > Note: `volume_z` uses log volume; both detectors scan the lookback window, holdings only (Design §10.4).
-- [ ] **Contamination sensitivity check**: run {0.01, 0.02, 0.05} on Mar-2020 and mid-2017 windows; record counts and overlap in `README.md`; pick from that evidence
+- [x] **Contamination sensitivity check**: run {0.01, 0.02, 0.05} on Mar-2020 and mid-2017 windows; record counts and overlap in `README.md`; pick from that evidence
+  > `eval/contamination_sensitivity.py` with `fetch_panel` at `as_of` 2020-03-20 and 2017-06-30 (real data). Table and reasoning in `README.md`. Kept **C = 0.02**: 0.01 leaves the forest ~90% redundant with z-score (2–3 forest-only flags), while 0.05 adds 45–67 mostly-noise forest-only flags.
 - [x] `merge_anomalies`: `agreement` field — `both` promotes severity, `iforest_only` clamps to `low`
 - [x] **Preserve raw isolation scores** — the escalation path needs percentile ranking, not just the clamped severity
   > `IForestScan.scores[ticker]` holds `score_samples` for every window day (lower = more anomalous). Added to state as `iforest_scores` (Design §9) for T3.2.
@@ -177,6 +178,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
   > Note: `merge_anomalies` returns the full ranked list; the cap is `top_anomalies(records, top_anomalies_per_asset)` (config name), kept separate so escalation never loses a recent record to it.
 - [x] Tests: `test_zscore_flags_spike`, `test_iforest_deterministic`, `test_agreement_promotes_severity`, `test_agreement_clamps_iforest_only`
   > In `tests/test_anomaly.py`, plus supporting tests (baseline excludes t, lookback-only scan, vol jump, raw scores for every day, multivariate outlier, log-volume feature, holdings only, ranking and cap).
+
+> Done-when checked 2026-12-05: `test_iforest_deterministic` passes (identical records and raw scores on identical input), and the sensitivity table is in `README.md`. Its claims were checked against the data, including where the calm window's flags fall.
 
 **Done when:** identical input twice produces identical flags, and the sensitivity table is written down.
 

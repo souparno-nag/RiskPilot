@@ -19,9 +19,10 @@ same commit, or ask. Never let the two silently disagree.
 
 As of 2026-12-05, Phase 0 (T0.1 repo skeleton, T0.2 config loader),
 Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns), T2.1
-(single-asset risk) and T2.3 (portfolio risk + `RiskSnapshot`) are done.
-T2.2 (dashboard) is built but its done-when awaits the user's
-`streamlit run` check. Next are T2.4/T2.5, which can run in parallel. `tasks.md` is authoritative: if this
+(single-asset risk), T2.3 (portfolio risk + `RiskSnapshot`), T2.4
+(backtest) and T2.5 (anomaly detection) are done. T2.2 (dashboard) is
+built but its done-when awaits the user's `streamlit run` check. Next is
+T3.1 (state and deterministic routers). `tasks.md` is authoritative: if this
 line disagrees with it, trust `tasks.md` and fix this line.
 
 What's in place and expected by later tasks:
@@ -52,6 +53,19 @@ What's in place and expected by later tasks:
   `change` windows (design §10.2). Portfolio math uses complete-case days.
   A misaligned Σ raises `PortfolioAlignmentError`; a negative historical
   diversification benefit is only logged.
+- **Backtest:** `riskpilot.core.backtest.run_backtests(returns,
+  portfolio_tickers, window=backtest_window, lookback_days=...,
+  confidence=0.95, kupiec_alpha=..., ...)` gives `BacktestResult`s whose
+  test days are the lookback window. `rolling_var` gives the
+  out-of-sample VaR series for charts.
+- **Anomalies:** `riskpilot.core.anomaly.detect_zscore` and `detect_iforest`
+  (which returns `IForestScan(records, scores)`), then `merge_anomalies` (full
+  ranked list) and `top_anomalies` (per-asset cap). Raw forest scores go to
+  state as `iforest_scores` (design §9). Lower `score_samples` means more
+  anomalous, so §11.3 path (b) takes the *low* tail; note that
+  `iforest_escalation_percentile` (0.005) is a fraction, while
+  `np.percentile` takes 0–100. `iforest_contamination` 0.02 was chosen from
+  the README sensitivity table.
 - **Dashboard:** `app/dashboard.py` runs fetch → returns → snapshot on Run
   (no graph yet) and renders the snapshot. Tests use Streamlit's `AppTest`
   offline (`tests/test_dashboard.py`).
