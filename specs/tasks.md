@@ -291,7 +291,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 5 — The Investigator ⭐
 
 ### T5.1 Subgraph skeleton with mocked LLM
-- [ ] `graph/subgraph.py`: `investigator_node`, `tool_node`, `conclude_node`
+- [~] `graph/subgraph.py`: `investigator_node`, `tool_node`, `conclude_node`
 - [ ] Declare `pending_tool` / `pending_args` in `InvestigationState`
 - [ ] `hypothesis_trace` appended each LLM turn; `changed_hypothesis` assigned retroactively at conclusion (`None` for a result the LLM never saw), not in `tool_node`
 - [ ] `add_edge("tools", "investigator")` — **the cycle**
