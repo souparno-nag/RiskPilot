@@ -115,7 +115,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 **Done when:** VaR on a hand-built series equals the manually computed percentile.
 
 ### T2.2 Minimal dashboard (early feedback)
-- [ ] `app/dashboard.py`: sidebar + Run button + per-asset metrics table
+- [~] `app/dashboard.py`: sidebar + Run button + per-asset metrics table
 - [ ] `@st.cache_data(ttl=3600)` on the fetch **only**
 - [ ] Graph invocation behind the explicit Run button, never on import
 
