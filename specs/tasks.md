@@ -190,8 +190,9 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 3 — Graph assembly
 
 ### T3.1 State and deterministic routers
-- [~] `graph/state.py`: `RiskPilotState` + `InvestigationState`
-- [ ] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
+- [x] `graph/state.py`: `RiskPilotState` + `InvestigationState`
+- [x] `Annotated[..., operator.add]` on `anomalies`, `investigations`, `errors`, `evidence`, `called_signatures`
+  > Also `hypothesis_trace` (§9.1). `tests/test_state.py` pins the exact reducer keys and runs a real parallel fan-in.
 - [ ] `data_quality_router` (bounded single refetch; staleness measured from `as_of` using `max_data_lag_business_days`; context tickers exempt from staleness triggers; `"abort"` if a holding is still missing after the refetch)
 - [ ] Test: `test_missing_portfolio_ticker_aborts_run`
   > Note from T1.3: compute "missing" with `core.returns.short_holdings(panel, min_observations)` (absent or below `min_observations`).
