@@ -644,6 +644,22 @@ Interface (pure, no I/O):
 
 ### 10.2 Risk metrics (`core/risk.py`)
 
+**Window: the last `lookback_days` rows only.** `returns` from §10.1 holds
+`backtest_window` warm-up rows *before* the lookback window (§10.0). Those
+rows exist for the backtest's estimation window (§10.3) and are never part
+of the reported risk: every metric below, per-asset and portfolio, is
+computed on `returns.iloc[-lookback_days:]`. The one exception is the
+`change` comparison window, which is also `lookback_days` long but ends
+`direction_lag_days` rows earlier, so it reaches that many rows into the
+warm-up. NaN returns (gaps) inside a window are dropped, never filled;
+`n_observations` counts the valid ones.
+
+Interface (pure, no I/O): `asset_risk(ticker, returns, *, lookback_days,
+direction_lag_days) -> AssetRisk` and `compute_asset_risks(returns,
+portfolio_tickers, ...) -> dict[str, AssetRisk]`, which covers holdings only
+(context tickers never enter the snapshot). Excess kurtosis is pandas'
+bias-corrected `kurt()` (0 for a normal).
+
 **Historical VaR** — empirical percentile, sign-flipped to a positive loss:
 ```
 var_95 = -np.percentile(returns, 5)

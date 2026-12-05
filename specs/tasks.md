@@ -101,10 +101,12 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 2 — Deterministic risk core
 
 ### T2.1 Single-asset risk
-- [~] `core/risk.py`: historical VaR (95/99), rolling vol (20/60d annualized), excess kurtosis
-- [ ] `AssetRisk.change`: signed change of each metric vs `direction_lag_days` earlier (ground truth for direction claims)
-- [ ] **Portfolio tickers only** — context tickers are never in the snapshot
-- [ ] Tests: `test_var_known_series`, `test_var_sign`, `test_snapshot_change_matches_recompute`
+- [x] `core/risk.py`: historical VaR (95/99), rolling vol (20/60d annualized), excess kurtosis
+  > Note: metrics use only the last `lookback_days` rows of returns, never the 250 warm-up rows (Design §10.2, added 2026-12-05). `test_metrics_use_only_lookback_window` pins it.
+- [x] `AssetRisk.change`: signed change of each metric vs `direction_lag_days` earlier (ground truth for direction claims)
+- [x] **Portfolio tickers only** — context tickers are never in the snapshot
+- [x] Tests: `test_var_known_series`, `test_var_sign`, `test_snapshot_change_matches_recompute`
+  > In `tests/test_risk.py`, plus supporting tests for the lookback window, the lagged change window, holdings-only output, gaps, vol and kurtosis.
 
 **Done when:** VaR on a hand-built series equals the manually computed percentile.
 
