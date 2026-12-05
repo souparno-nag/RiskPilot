@@ -149,7 +149,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ## ⇄ T2.4 and T2.5 are independent — switch when stuck
 
 ### T2.4 Backtesting
-- [ ] `core/backtest.py`: **rolling out-of-sample** VaR — day `t` uses only data before `t`
+- [~] `core/backtest.py`: **rolling out-of-sample** VaR — day `t` uses only data before `t`
 - [ ] Test period = the full lookback window, with estimation windows drawn from the warm-up rows (`test_backtest_test_period_spans_lookback`)
 - [ ] Kupiec PoF (LR_uc, df=1)
 - [ ] Christoffersen independence (LR_ind, df=1)
