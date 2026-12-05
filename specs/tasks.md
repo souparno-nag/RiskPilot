@@ -257,7 +257,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 **Done when:** all 8 run against a real fetched panel and return well-formed results.
 
-> Blocked: waiting on the user's real-data run of `.venv/bin/python eval/diagnostics_check.py 2020-03-20` (and live). It calls all 8 tools per holding via `call_tool` with the Send-payload context and reports `N ok, N error results, N malformed`. It passed offline through the graph with the fake downloader (40 ok, 0 malformed). Mark T4.1 done once the real run shows 0 malformed.
+> Done: the user's real-data runs of `eval/diagnostics_check.py` for 2020-03-20 and live (as_of 2026-12-05, last session 2026-12-04) each gave 40 ok, 0 error results, 0 malformed: all 8 tools on all 5 holdings, through `call_tool` with the Send-payload context.
 
 > Build these as plain tested functions **before** the loop exists. Debugging an agent loop and an untested tool simultaneously is how you lose a weekend.
 
