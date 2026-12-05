@@ -319,7 +319,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⭐ This test asserts the contract between dispatch and tools. An earlier draft left three tools unreachable because the payload omitted `panel`, and two more with nothing to compare against. It catches that whole class before any of it costs you debugging time.
 
 ### T5.3 Real LLM + prompt
-- [ ] `prompts/investigator.txt` per Design §12.0
+- [~] `prompts/investigator.txt` per Design §12.0
 - [ ] **`inconclusive` explicitly stated as a correct answer** — without this the model always manufactures a confident hypothesis to fill the schema
 - [ ] 60s per-investigation timeout
 - [ ] `eval/investigator_log.jsonl` instrumentation **from the first run**
