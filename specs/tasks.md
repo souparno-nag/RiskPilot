@@ -386,7 +386,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⚠️ That last test is a regression guard. The earlier rule failed every portfolio paragraph on every run with no possible path to passing — the correction loop would exhaust both retries forever.
 
 ### T6.3 Reviewer
-- [ ] `agents/reviewer.py` — **three** verdicts: disagree / commit / **affirm**
+- [~] `agents/reviewer.py` — **three** verdicts: disagree / commit / **affirm**
 - [ ] Prompt states plainly that affirm is correct for a good draft
 - [ ] Validation: disagree needs non-empty `revised_sections` keyed by `portfolio_summary` or a drafted ticker, commit needs `added_observation`; retry once, then `affirm` + `inconclusive`
 - [ ] Final text = draft with revised sections swapped in (or observation appended); the guardrail checks this final text, not the draft
