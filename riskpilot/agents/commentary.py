@@ -151,6 +151,7 @@ def _investigation(inv: InvestigationResult) -> dict:
 def _backtest(bt: BacktestResult) -> dict:
     return {
         "confidence": _pct(bt.confidence),
+        "expected_breach_rate": _pct(1 - bt.confidence),
         "n_days": bt.n_days,
         "n_breaches": bt.n_breaches,
         "expected_breaches": _num(bt.expected_breaches),

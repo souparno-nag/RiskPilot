@@ -31,8 +31,8 @@ HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
 (guardrail checks 1–3). In Phase 5, T5.1 (investigator subgraph, mocked
 LLM), T5.2 (`Send` fan-out) and T5.3 (real LLM + prompt, three live smoke
 runs by the user) are done, so Phase 5 is complete. In Phase 6, T6.2 (guardrail
-checks 4–5) is done; T6.1 (commentary writer) is built and tested with a
-fake LLM and waits on the user's first live smoke run. `tasks.md`
+checks 4–5) is done; T6.1 (commentary writer, one live smoke run by the
+user) is done too. Next is T6.3 (reviewer). `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 

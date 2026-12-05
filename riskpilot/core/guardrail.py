@@ -209,6 +209,8 @@ def ground_truth(
             add(t, m, getattr(bt, m), f"{t}.backtest.{m}")
         for m in _BACKTEST_COUNTS:
             add(t, m, getattr(bt, m), f"{t}.backtest.{m}", exact=True)
+        # The nominal rate the backtest tests against: 5% for a 95% VaR.
+        add(t, "expected_breach_rate", 1 - bt.confidence, f"{t}.backtest.expected_breach_rate")
 
     for r in anomalies:
         kind = "return" if r.metric in ("return", "multivariate") else r.metric
@@ -281,6 +283,7 @@ def _var_level(level: str) -> str:
     return (
         rf"\b{level}(?:\.0+)?\s*%\s*{_VAR}\b"
         rf"|\b{_VAR}\s*(?:\(\s*|at\s+(?:the\s+)?){level}(?:\.0+)?\s*%?(?:\s*\)|\s+(?:confidence|level))?"
+        rf"|\b{_VAR}\s+{level}(?:\.0+)?\s*%"
         rf"|\bvar_?{level}\b|\b{level}th[- ]percentile\b"
     )
 
@@ -307,8 +310,12 @@ _FAMILIES: tuple[_Family, ...] = (
         r"\b9[59](?:\.0+)?\s*%\s*(?:confidence|level)\b|\bconfidence(?:\s+level)?(?:\s+of)?\s+9[59](?:\.0+)?\s*%",
     ),
     _fam("divergence", r"\b(?:vcv[_ ])?divergence\b", (), ("vcv_divergence",)),
-    _fam("breach_rate", r"\b(?:breach|exceedance)[_ ]rate\b", ("breach_rate",)),
-    _fam("expected", r"\bexpected(?:[_ ]breaches|\s+exceedances)?\b", ("expected_breaches",)),
+    _fam("breach_rate", r"\b(?:breach|exceedance)[_ ]rates?\b", ("breach_rate", "expected_breach_rate")),
+    _fam(
+        "expected",
+        r"\bexpected(?:[_ ]breaches|\s+exceedances)?\b",
+        ("expected_breaches", "expected_breach_rate"),
+    ),
     _fam(
         "breaches",
         r"\bbreach(?:es|ed)?\b|\bexceedances?\b|\bn_breaches\b",
@@ -500,6 +507,9 @@ _OWN_TERMS = frozenset(
 )
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9&]*(?:[.'’\-][A-Za-z0-9&]+)*")
 _PHRASE_START = ':;(—–"“‘'
+# "0.7772 (AAPL-MSFT)": a ticker, or pair, in brackets right after a figure names its asset.
+_TICKERS_AFTER = re.compile(r"\s*\(\s*([A-Z][A-Z0-9.]*(?:\s*[-/–]\s*[A-Z][A-Z0-9.]*)?)\s*\)")
+_VAR_SENTENCE = re.compile(rf"{_VAR}|\bconfidence\b", re.I)
 
 # Words that point at the Investigator's tool results (check 5).
 _EVIDENCE_WORDS = re.compile(
@@ -512,7 +522,11 @@ _EVIDENCE_FAMILIES = frozenset(
     {"vol", "vol_20d", "vol_60d", "correlation", "return", "breaches", "expected", "test_days",
      "p_value", "christoffersen"}
 )  # fmt: skip
-_EVIDENCE_COUNTS = frozenset({"n_breaches", "n_days"})
+# A count noun read as one of these may match these tool result counts.
+_EVIDENCE_COUNTS = {
+    "n_breaches": ("n_breaches", "breaches_last_20d", "max_consecutive"),
+    "n_days": ("n_days", "duration_days"),
+}
 # What counts as naming data in a relational part: any metric but the move
 # words and the confidence label.
 _DATA_FAMILIES = tuple(f for f in _FAMILIES if f.name not in ("return", "confidence"))
@@ -835,7 +849,7 @@ def _judge_evidence(num, fam, count_metric, asset, unattributable, ctx: _Ctx):
         return None
 
     def ok(f):
-        return count_metric is None or f.metric == f"evidence.{count_metric}"
+        return count_metric is None or f.metric[len("evidence.") :] in _EVIDENCE_COUNTS[count_metric]
 
     if asset is None or unattributable:
         pool = [f for fs in ctx.evidence.values() for f in fs if ok(f)]
@@ -867,6 +881,13 @@ def _sentence_claims(s, section_asset, ctx: _Ctx) -> list[Claim]:
         if not m.group("unit") and nxt.isascii() and nxt.isalpha():
             continue  # 3rd, 60d, Q3...
         num = _parse_number(m)
+        if (
+            not num.signed
+            and num.raw in (95, 99)
+            and (m.group("unit") or "").strip() == "%"
+            and _VAR_SENTENCE.search(s)
+        ):
+            continue  # "... and at 99% at 5.25%": a confidence label in a VaR sentence
         if num.integer and not num.signed and (1900 <= num.raw <= 2100 or num.raw == 252):
             if not any(p.match(s, num.end) for p, _ in _COUNT_NOUNS):
                 continue  # a year, or the annualization factor
@@ -886,6 +907,10 @@ def _sentence_claims(s, section_asset, ctx: _Ctx) -> list[Claim]:
                     inherited = found is not None
                 fam = found.value if found else None
         asset = _resolve_asset(assets, len(s), num.start, clause, section_asset)
+        bracket = _TICKERS_AFTER.match(s, num.end)
+        named = [x.value for x in _asset_mentions(bracket.group(1), ctx.tickers)] if bracket else []
+        if any(named):
+            asset = next(t for t in named if t)
         a, metric, status, field = _judge_number(
             num, fam, asset, count_metric, facts, rel_tol, abs_floor, inherited
         )

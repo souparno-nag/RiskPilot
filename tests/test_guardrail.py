@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 
 import pandas as pd
@@ -699,3 +700,53 @@ def test_guardrail_portfolio_paragraph_can_pass(check_with, snapshot, bt):
     # marker fails, but only that sentence.
     report = check_with(paragraph.replace("alongside", "driven by"))
     assert report.n_unsupported_causal == 1
+
+
+# --------------------------------------------------------------------------
+# Readings fixed after the first live writer draft (T6.1, 2020-03-20)
+# --------------------------------------------------------------------------
+# The draft's own sentences, with this fixture's figures. Each failed before
+# although the draft was right (or, for "5%", quoted a figure DATA now has).
+
+
+def test_bare_confidence_labels_in_var_sentences(check):
+    # "Portfolio VaR at 95% stands at 3.28% and at 99% at 5.25%"
+    report = check("Portfolio VaR at 95% stands at 1.87% and at 99% at 3.1%.")
+    assert report.passed, report.claims
+    assert sorted(c.parsed_value for c in report.claims) == pytest.approx([0.0187, 0.031])
+    # "portfolio VaR 95% rose +0.85%": the label in either word order.
+    report = check("Over the period, portfolio VaR 95% rose +0.09%.")
+    assert report.passed and only(report).matched_field == "portfolio.change.portfolio_var_95"
+    # Only 95/99 exactly, and only in a VaR sentence: other figures are still claims.
+    assert not check("Portfolio VaR at 95% stands at 9.9%.").passed
+    assert only(check("NVDA's weight is 95%.")).status == "unverified_number"
+
+
+def test_bracketed_tickers_name_the_asset(check):
+    # "ranging from 0.5346 (NVDA-XOM) to 0.7772 (AAPL-MSFT)"
+    report = check("Pairwise correlations range from 0.47 (MSFT-NVDA) to 0.61 (AAPL-MSFT).")
+    assert report.passed, report.claims
+    assert [c.asset for c in report.claims if c.parsed_value] == ["MSFT", "AAPL"]
+    # A pair whose first ticker doesn't have that correlation is misattributed.
+    assert only(check("NVDA's highest correlation is 0.61 (NVDA-MSFT).")).status == "wrong_asset"
+
+
+def test_expected_breach_rate_is_data(check):
+    # "breach rates above the expected 5% level": 1 - 95% confidence.
+    report = check("All holdings show breach rates above the expected 5% level.")
+    assert report.passed and only(report).matched_field.endswith("backtest.expected_breach_rate")
+    assert not check("All holdings show breach rates above the expected 7% level.").passed
+
+
+def test_recent_breach_count_is_evidence(check_with, nvda_market_wide):
+    # "breach clustering shows 10 breaches in the last 20 days" (breaches_last_20d).
+    clustering = tool("check_breach_clustering", {"ticker": "NVDA"}, {
+        "n_breaches": 39, "expected_breaches": 25.2, "n_days": 504, "max_consecutive": 3,
+        "breaches_last_20d": 10, "p_value_ind": 0.0293, "clustered": True,
+    })  # fmt: skip
+    inv = dataclasses.replace(nvda_market_wide, evidence_chain=[*nvda_market_wide.evidence_chain, clustering])
+    text = "The move looks market-wide: breach clustering shows {} breaches in the last 20 days."
+    report = check_with({"NVDA": text.format(10)}, inv)
+    assert report.passed, report.claims
+    assert report.claims[0].matched_field == "NVDA.evidence[3].check_breach_clustering.breaches_last_20d"
+    assert check_with({"NVDA": text.format(12)}, inv).n_uncited_evidence == 1

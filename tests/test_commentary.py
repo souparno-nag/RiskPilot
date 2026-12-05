@@ -209,6 +209,7 @@ def test_writer_data_formats(data):
     assert (nvda["weight"], nvda["vol_20d"], nvda["latest_return"]) == ("25.00%", "119.33%", "-5.12%")
     assert nvda["change"]["vol_20d"] == "+34.00%" and nvda["n_observations"] == 504
     assert nvda["backtest"]["n_breaches"] == 39 and nvda["backtest"]["christoffersen_p_value"] == 0.0291
+    assert nvda["backtest"]["expected_breach_rate"] == "5.00%"
     assert nvda["escalated"] and data["per_asset"]["MSFT"]["escalated"]
     assert not data["per_asset"]["AAPL"]["escalated"]
     # Top anomalies per holding, ranked, capped at top_n.

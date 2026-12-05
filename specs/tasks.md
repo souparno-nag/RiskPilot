@@ -353,12 +353,23 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] `agents/commentary.py` — JSON in, JSON out
 - [x] Prompt: only numbers from DATA; no advice; 2–4 sentences per asset
 - [x] **Causal language discipline**: EXPLANATORY phrasing only for investigated tickers; RELATIONAL elsewhere
-- [~] Escalated tickers must state the hypothesis and cite the evidence chain
-  > Built and tested with a mocked LLM: the prompt requires it, `unstated_hypotheses` rejects a section that doesn't state its finding (one retry), and guardrail check 4 enforces the citation. Not yet seen on the real model.
+- [x] Escalated tickers must state the hypothesis and cite the evidence chain
+  > Required by the prompt. `unstated_hypotheses` rejects a section that doesn't state its finding (one retry), and guardrail check 4 enforces the citation. Seen on the real model in live run 1: NVDA and JPM state their hypotheses and quote tool figures, and check 4 verifies both.
 
 > Built: `agents/commentary.py` + `prompts/commentary.txt`; `write_commentary` node runs once after all investigations (or straight after `select_escalations`). The writer gets each investigation's hypothesis, confidence, terminated_by and evidence chain (args + result values); never `reasoning` or `result_summary`. 14 tests in `tests/test_commentary.py` + 1 in `tests/test_fanout.py`, all with a fake LLM. Design §4, §12.0, §12.2 and §15 updated.
 > Smoke script: `eval/commentary_smoke.py --as-of DATE` (dry run by default; `--live` = 1 writer call, 2 if retried). It reuses the latest logged investigation per escalated ticker from `eval/investigator_log.jsonl`, so no investigator calls, and runs the guardrail on the draft. Dry run on 2020-03-20: escalated NVDA, JPM, MSFT. NVDA (`market_wide`) and JPM (`regime_change`) come from the run-3 log, and MSFT has no logged investigation, so it is escalated only. The prompt is 18,066 characters, with no reasoning and no outside-event words in DATA. JPM's volume ratio reaches the writer as 1.499, not the summary's "1.50" (T5.3 finding (1)).
-> Blocked: waiting for the user's go-ahead for the first live writer call: `.venv/bin/python eval/commentary_smoke.py --as-of 2020-03-20 --live`. The last box stays `[~]` until a real draft is checked.
+> Live run 1 (user, 2026-12-06, `nvidia/nemotron-3-ultra-550b-a55b:free`, 2020-03-20, NVDA + JPM investigations reused from the T5.3 run-3 log): one call, no retry, 102 s, 5,978 prompt / 8,015 completion tokens. The draft follows the rules:
+>   - causal language only for NVDA ("market-wide driver") and JPM ("regime change"), each citing its tool figures;
+>   - relational or plain description elsewhere, including MSFT (escalated, not investigated);
+>   - no outside events, no COVID, no advice.
+>
+> The guardrail first failed it on 5 of 109 claims. Four were guardrail misreadings: a bare "at 99%" label; "VaR 95%" word order; "0.7772 (AAPL-MSFT)" attributed to XOM; and "10 breaches in the last 20 days" (NVDA's `breaches_last_20d`) matched only against `n_breaches`. One was a figure missing from DATA: "the expected 5% level". All five are fixed: four in the guardrail, plus `expected_breach_rate` added to the backtest data and to the writer's DATA. Design §10.5 and §12.2 are updated, and 4 regression tests use the draft's sentences. Re-checked offline, with no new call, the same draft passes: 107/107 claims verified.
+> Findings for later tasks:
+>   (1) The draft is a figure dump: almost every DATA field is quoted, in long sentences, with little interpretation. Within the rules, but a quality issue for the reviewer (T6.3) and the judge (T7.2).
+>   (2) 102 s for one writer call on the free model. The §17.1 budget (180 s whole run) cannot hold investigations plus writer plus reviewer on this model.
+>   (3) The model echoed "rose +0.85%" and "fell -0.37%" (signed changes after a direction word). The guardrail accepts these, but they read oddly. A prompt tweak can wait for the reviewer.
+
+**Done:** every box is ticked, and the writer's first real draft passes the guardrail once the guardrail's misreadings are fixed. T6.1 has no separate Done-when line.
 
 ### T6.2 Guardrail checks 4–5
 - [x] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)

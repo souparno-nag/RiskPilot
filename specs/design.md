@@ -1212,6 +1212,19 @@ words.
   the result values, as the rule above says, not by key: a figure is
   traceable or it isn't. A figure verified against the snapshot is
   deterministic data and passes in any sentence.
+- *Readings added after the first live writer draft (T6.1).* Each case was
+  a correct figure that the guardrail rejected:
+  - In a sentence that mentions VaR or confidence, a figure written exactly
+    `95%` or `99%` is a confidence label, as in "at 95% stands at 3.28% and
+    at 99% at 5.25%". "VaR 95%" is a label in that word order too.
+  - A ticker, or a ticker pair, in brackets right after a figure names its
+    asset (the first ticker of a pair): "0.7772 (AAPL-MSFT)".
+  - Each backtest also yields `expected_breach_rate` = 1 − confidence (5%
+    at 95%), and the writer's DATA carries it. "Breach rates above the
+    expected 5% level" quotes it.
+  - A count noun read as `n_breaches` may match the tool counts
+    `breaches_last_20d` and `max_consecutive` too, and `n_days` may match
+    `duration_days`.
 - *Check 3 next to evidence.* A direction word whose clause names tool
   evidence ("peer correlation rose") is about a tool result, not the
   snapshot's `change`, so check 3 doesn't judge it.
@@ -2065,7 +2078,8 @@ isn't `concluded`, and quote at least one figure from the evidence.
 (VaRs, parametric VaR and divergence, volatility, diversification benefit,
 mean and pairwise correlations, `change`) and `per_asset` (weight, VaRs,
 vols, latest return, kurtosis, observations, `change`, the backtest, the top
-`top_anomalies_per_asset` anomalies, `escalated`). An investigated ticker
+`top_anomalies_per_asset` anomalies, `escalated`). The backtest entry includes
+`expected_breach_rate` (5% at 95%), since a writer naturally quotes it. An investigated ticker
 also has `investigation`: `hypothesis`, `confidence`, `terminated_by`, and
 the evidence as each tool's `args` and `result` (its `result_values`; an
 error call carries `error` and `message` instead).
