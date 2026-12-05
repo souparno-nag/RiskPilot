@@ -369,3 +369,32 @@ def test_good_draft_passes_the_guardrail(data, snapshot, bt, anomalies, nvda):
     report = verify_commentary(sections, snapshot, bt, anomalies, investigations=[nvda])
     assert report.passed, [(c.sentence, c.status, c.note) for c in report.claims if c.status != "verified"]
     assert re.search(r"market-wide", draft.per_asset["NVDA"])
+
+
+def test_smoke_script_rebuilds_logged_investigations(tmp_path, nvda):
+    """eval/commentary_smoke.py reuses eval/investigator_log.jsonl: the latest
+    record per escalated ticker for the date, rebuilt exactly."""
+    import importlib.util
+    from pathlib import Path
+
+    from riskpilot.adapters.investigation_log import investigation_record
+
+    spec = importlib.util.spec_from_file_location(
+        "commentary_smoke", Path(__file__).resolve().parents[1] / "eval" / "commentary_smoke.py"
+    )
+    smoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+
+    snapshot = type("S", (), {"as_of": dt.date(2020, 3, 20)})()
+    older = replace(nvda, hypothesis="inconclusive", terminated_by="error")
+    other_day = {"snapshot": type("S", (), {"as_of": dt.date(2018, 11, 16)})()}
+    log = tmp_path / "investigator_log.jsonl"
+    log.write_text(
+        "\n".join(
+            json.dumps(investigation_record(p, r))
+            for p, r in [({"snapshot": snapshot}, older), ({"snapshot": snapshot}, nvda), (other_day, older)]
+        )
+        + "\n"
+    )
+    found = smoke.logged_investigations(dt.date(2020, 3, 20), ["NVDA", "JPM"], log)
+    assert list(found) == ["NVDA"] and found["NVDA"] == nvda

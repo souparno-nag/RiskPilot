@@ -31,7 +31,8 @@ HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
 (guardrail checks 1–3). In Phase 5, T5.1 (investigator subgraph, mocked
 LLM), T5.2 (`Send` fan-out) and T5.3 (real LLM + prompt, three live smoke
 runs by the user) are done, so Phase 5 is complete. In Phase 6, T6.2 (guardrail
-checks 4–5) is done ahead of T6.1. Next is T6.1. `tasks.md`
+checks 4–5) is done; T6.1 (commentary writer) is built and tested with a
+fake LLM and waits on the user's first live smoke run. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
@@ -90,8 +91,9 @@ What's in place and expected by later tasks:
   `run(cfg, as_of=..., fetch=..., llm=None)` wire every node (design §4).
   With an `llm`, `escalation_router` sends one `Send("investigate",
   investigation_payload(...))` per escalation. `investigate` (in `nodes.py`)
-  wraps the subgraph and returns only `investigations`, and it goes to END
-  until T6.1 adds the writer. With `llm=None` (the dashboard and headless
+  wraps the subgraph and returns only `investigations`. Both it and the
+  no-escalation branch go to `write_commentary` (once per run), then END
+  until T6.3 adds the reviewer. With `llm=None` (the dashboard and headless
   run, for now) the graph ends after `select_escalations`. The merge node writes `merged_anomalies`
   (the `anomalies` reducer stays raw). Headless:
   `python -m riskpilot.graph.build [--as-of DATE]`. In tests, pass a fake
@@ -132,6 +134,15 @@ What's in place and expected by later tasks:
   every investigation lands in `eval/investigator_log.jsonl`.
   `eval/investigator_smoke.py --as-of DATE` is a free dry run; `--live`
   calls the model.
+- **Commentary Writer:** `riskpilot.agents.commentary`: `writer_data(...)`
+  builds the DATA block (figures pre-formatted for quoting; investigations
+  as hypothesis/confidence/terminated_by/evidence, never `reasoning`),
+  `render_prompt` fills `prompts/commentary.txt`, and `write_commentary(llm,
+  data, investigations=..., direction_lag_days=..., errors=...)` returns a
+  `CommentaryDraft` or `None` (one retry on an unusable reply, design
+  §12.2). Tests: `ScriptedLLM` in `tests/test_commentary.py`; `TickerLLM`
+  answers `stage="commentary"` too. `eval/commentary_smoke.py --as-of DATE`
+  is a free dry run reusing logged investigations; `--live` makes the call.
 - **Model and key live in `.env`** (gitignored): `OPENROUTER_API_KEY` and
   `OPENROUTER_MODEL`, which overrides `llm.model` (still `null` in config).
   Never print the key. Every real API call still needs the user's go-ahead.
