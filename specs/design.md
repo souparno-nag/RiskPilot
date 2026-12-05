@@ -1010,7 +1010,9 @@ Text is decomposed per sentence into claims of shape
        rel_tol   = 0.01     # 1% of the value
        abs_floor = 0.0005   # 0.05 percentage points
 5. Ignore-list: years (1900–2100), the annualization factor 252, and
-   window lengths only when written as a window ("20-day", "60d", "250-day")
+   window lengths only when written as a window ("20-day", "60d", "250-day",
+   "over 5 sessions"). Also not claims: dates, and confidence labels
+   ("95% VaR", "VaR at 99%", "99% confidence")
 6. Counts are checked, not ignored: n_breaches and n_observations must
    match exactly, expected_breaches within tolerance, for the attributed
    asset
@@ -1048,6 +1050,67 @@ Reversed direction is a total inversion of meaning with zero fabricated digits.
 The ground truth is the `change` dict on the snapshot (§10.2), measured over
 `direction_lag_days`. The writer sees the same `change` values in its DATA
 block, so a directional claim is something it can actually support.
+
+**Reading rules for checks 1–3 (T4.3).** `verify_commentary(text, snapshot,
+backtest, anomalies, *, rel_tol, abs_floor) -> GuardrailReport` takes the
+final text as `{"portfolio_summary": ..., "<TICKER>": ...}` (or one string,
+read as the portfolio summary). `rel_tol` is `guardrail_rel_tol` from config.
+`abs_floor` is the 0.0005 constant above. `ground_truth(...)` flattens the
+data into facts:
+
+- per-asset values, `n_observations`, and `change.*`;
+- portfolio values and `change.*`;
+- weights, and the pairwise correlations (each attributed to both tickers);
+- the backtest fields;
+- each anomaly's `value` and `score`.
+
+Non-finite values are dropped.
+
+- *Numbers.* `%`, `pp` → ÷100, `bps` → ÷10 000, `1.6x` as written, and a
+  bare number tries both scales. Magnitudes are compared, because the sign is
+  usually in the words ("fell 2.3%"). An explicitly written `-` or `+` must
+  agree with the truth's sign.
+- *Metric.* Tried in this order:
+  1. A count noun right after the number fixes the metric: "27 breaches" →
+     `n_breaches`, "504 observations", "504 test days" → `n_days`, all
+     exact.
+  2. A metric word right after it: "4.2σ", "25.2 expected".
+  3. The nearest metric word before it in its clause, then after it in the
+     clause.
+  4. The nearest before it in the sentence. A metric inherited this way also
+     lets any field of the same asset match ("42.1%, versus 38.5% over 60
+     days").
+
+  Clauses break at commas, semicolons, parentheses, and words such as and,
+  but, while, as, with, versus, than. Plain "VaR" is the 95% VaR unless the
+  sentence carries a "99% level/confidence" label. Plain "volatility" may
+  match `vol_20d` or `vol_60d`, and its *direction* is `vol_20d`'s.
+- *Asset.* Tried in this order:
+  1. The nearest ticker or "portfolio" before the number in its clause, then
+     after it in the clause.
+  2. Before it in the sentence.
+  3. The section's ticker (carry-over).
+  4. After it in the sentence.
+  5. Otherwise the portfolio.
+
+  Two exceptions. A portfolio-only metric (diversification benefit,
+  correlation in aggregate) is the portfolio's whatever ticker is near. A
+  per-asset-only metric with no ticker named (kurtosis) is unattributable
+  (`asset=None`) and may match any holding.
+- *Verdict.* The asset's own value for that metric (level or change) →
+  `verified`. Otherwise, another asset's or the portfolio's value for that
+  metric → `wrong_asset`. Otherwise → `unverified_number`. This holds even
+  when the value equals a different field of the same asset ("NVDA's VaR is
+  25%" when 25% is its weight). Figures the writer derived itself, such as a
+  prior level (value − change) or a ratio ("1.6× expected"), appear in no
+  data and are unverified by design.
+- *Direction.* A direction word (the lists above, with inflections such as
+  rising, increase, falls) is tied to the nearest metric word in its clause,
+  before it first, then after. It is checked only when that metric has a
+  `change` entry for the resolved asset or the portfolio. A negated word ("did
+  not rise") is skipped. A number and a direction word in the same clause, on
+  the same asset and metric, form one claim, and a number failure takes
+  precedence.
 
 **Check 4 — causal claims, split into two categories**
 

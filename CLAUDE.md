@@ -25,8 +25,11 @@ confirmed by the user's `streamlit run`), so Phase 2 is complete. T3.1
 (state and deterministic routers) is done except `fat_tail_kurtosis` tuning,
 which waits for the eval set (T7.2). T3.2 (escalation) and T3.3 (main graph
 wiring, dashboard Run invoking the graph) are done, so Phase 3 is complete.
-Next is Phase 4 (T4.1–T4.3, independent). `tasks.md` is authoritative: if this
-line disagrees with it, trust `tasks.md` and fix this line.
+In Phase 4, T4.3 (guardrail checks 1–3) is done. T4.1 (diagnostic tools) is
+coded and tested but waits on the user's real-data run of
+`eval/diagnostics_check.py`. T4.2 (OpenRouter adapter) is next. `tasks.md`
+is authoritative: if this line disagrees with it, trust `tasks.md` and fix
+this line.
 
 What's in place and expected by later tasks:
 
@@ -89,6 +92,15 @@ What's in place and expected by later tasks:
 - **Dashboard:** `app/dashboard.py` invokes the graph on Run (with a
   Streamlit-cached fetch) and renders the snapshot. Tests use Streamlit's `AppTest`
   offline (`tests/test_dashboard.py`).
+- **Diagnostic tools:** `riskpilot.core.diagnostics` has the eight tools
+  (design §12.0). The LLM supplies only `ticker`/`date`/`window`, and
+  `call_tool(name, args, state)` injects `panel`/`returns`/`backtest`/
+  `peers`/`benchmark` from state. It never raises: failures are error
+  `ToolCall`s. `BacktestResult.breach_dates` feeds `check_breach_clustering`.
+- **Guardrail:** `riskpilot.core.guardrail.verify_commentary(sections,
+  snapshot, backtest, anomalies, rel_tol=...)` runs checks 1–3 and returns a
+  `GuardrailReport`. The reading rules are in design §10.5. T6.2 adds checks
+  4–5 (`investigations`) to the same function.
 - **`llm.model` is `null`.** The OpenRouter model hasn't been chosen. Ask the
   user before the LLM adapter task needs it.
 
