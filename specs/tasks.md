@@ -295,8 +295,10 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
   > `tests/test_llm_providers.py` (40 tests) with a fake `run` and `post`. The `no_network` guard in `tests/test_llm.py` now also fails any real subprocess and clears every adapter variable from the environment. Checked by breaking the temp dir, the `ANTHROPIC_*` stripping and `--tools ""` in turn: each fails its test. 413 pass.
 - [x] Requirements, design, `CLAUDE.md` and `.env.example` updated
   > Requirements: new §6.1 (providers per use, the hosted rule), §1, §4.7, §4.8, §4.11, §6, limitation 11 reworded and new limitation 13 (so T8.1 now says 13). Design: §12.1 rewritten, plus §2, §7, §14.2, §16, §17. Also README setup and the `llm.model` comment. `requirements.txt` needs nothing new: the CLI path uses `subprocess` and `tempfile`.
-- [ ] One real `claude-cli` smoke call (user)
-  > Blocked: waiting on the user to run `.venv/bin/python eval/llm_smoke.py --provider claude-cli` (one message on their Claude subscription).
+- [x] One real `claude-cli` smoke call (user)
+
+> Done: the user's smoke call (2026-12-06, `eval/llm_smoke.py --provider claude-cli`, no `CLAUDE_CLI_MODEL`, so the CLI default) succeeded on 1 attempt in 2.7 s. The CLI reported `claude-opus-5-5`, and the reply was exactly the requested object and parsed cleanly. 643 prompt / 20 completion tokens. The same prompt was 37 prompt tokens on OpenRouter, so the CLI adds roughly 600 tokens of its own context per call. Token counts on `claude-cli` include that overhead. All flags were accepted, `--safe-mode` included.
+> For T7.2: with `CLAUDE_CLI_MODEL` blank, the model is whatever the CLI defaults to, which can change. Setting it pins the model the eval reports.
 
 **Done when:** the user's smoke call on `claude-cli` returns a parsed JSON object.
 
