@@ -459,7 +459,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ## ⇄ T7.1 and T7.2 are independent
 
 ### T7.1 Dashboard build-out
-- [ ] Metric cards, per-asset table, correlation heatmap
+- [~] Metric cards, per-asset table, correlation heatmap
 - [ ] Backtest panel: breach count vs expected **first**, p-value with low-power caveat second, three-state badge
 - [ ] **Investigation panel** — hypothesis badge, confidence, `n_iterations`, `terminated_by`, expandable ordered evidence chain
 - [ ] Commentary with guardrail + reviewer badges, retry count
