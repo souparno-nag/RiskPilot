@@ -83,7 +83,7 @@ class CacheConfig:
 
 @dataclass(frozen=True)
 class LLMConfig:
-    model: str | None  # None: OPENROUTER_MODEL in .env supplies it (adapters/llm.py)
+    model: str | None  # pipeline fallback; the provider's *_MODEL in .env wins (adapters/llm.py)
     temperature: float
     max_retries: int
 

@@ -35,9 +35,11 @@ checks 4–5) is done; T6.1 (commentary writer, one live smoke run by the
 user) is done too. T6.3 (reviewer; planted-error harness run live by the
 user: 10/10 caught, 9/10 fixed, 0/2 false alarms) and T6.4 (self-correction
 cycle, tested with a fake writer and guardrail) are done, so Phase 6 is
-complete. Next is Phase 7 (T7.1 dashboard, T7.2 eval; independent). The
-free OpenRouter model has a daily request limit (HTTP 429
-"free-models-per-day"); plan live runs around it. `tasks.md`
+complete. T4.4 (LLM provider per use, added 2026-12-06) is built and
+tested; its one real `claude-cli` smoke call waits on the user. Next is
+Phase 7 (T7.1 dashboard, T7.2 eval; independent). The free OpenRouter model
+has a daily request limit (HTTP 429 "free-models-per-day"); plan live runs
+around it, or run them on `claude-cli`. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
@@ -125,11 +127,18 @@ What's in place and expected by later tasks:
   investigated tickers, name the hypothesis, and cite a tool figure in the
   same section. It must never name an outside event: "COVID-19" fails even
   when the investigation agrees.
-- **LLM adapter:** `riskpilot.adapters.llm.LLMClient.from_config(cfg)`, then
+- **LLM adapter:** `riskpilot.adapters.llm.LLMClient.from_config(cfg)`
+  (pipeline) or `from_config(cfg, role="judge")` (T7.2 judge), then
   `client.call(prompt, stage=..., errors=errors)` returns an `LLMResponse`
   (`content`, `parsed` JSON object or `None`, `model`, tokens, latency) or
-  `None` after appending to `errors`. It never raises. In tests, pass `post=`
-  a fake and `sleep=` a no-op (see `tests/test_llm.py`); never real HTTP.
+  `None` after appending to `errors`. It never raises. Providers
+  (design §12.1): `openrouter`, `groq` (HTTP), `claude-cli` (`claude -p
+  --output-format json`, every tool off, from a fresh empty temp dir,
+  `ANTHROPIC_*` stripped from its environment). A config problem is in
+  `client.problem` and fails every call before any request; scripts check it
+  and print `client.describe()`. In tests, pass `post=` / `run=` fakes and
+  `sleep=` a no-op (see `tests/test_llm.py`, `tests/test_llm_providers.py`);
+  never real HTTP or a real subprocess.
 - **Investigator subgraph:** `riskpilot.graph.subgraph.build_investigator(cfg,
   llm)` compiles the loop (design §12.0). Invoke it with a `Send`-style
   payload and `config={"recursion_limit": ...}`; the final state's `result`
@@ -161,9 +170,23 @@ What's in place and expected by later tasks:
   `adapters/review_log.py` writes `eval/reviewer_log.jsonl`.
   `eval/planted_errors.py --as-of DATE` is the planted-error harness (dry
   run by default; `--live` calls the reviewer once per case).
-- **Model and key live in `.env`** (gitignored): `OPENROUTER_API_KEY` and
-  `OPENROUTER_MODEL`, which overrides `llm.model` (still `null` in config).
-  Never print the key. Every real API call still needs the user's go-ahead.
+- **Provider, model and key live in `.env`** (gitignored; template in
+  `.env.example`). `LLM_PROVIDER` picks the pipeline provider (default
+  `openrouter`). Each provider has its own model variable (`OPENROUTER_MODEL`,
+  `GROQ_MODEL`, `CLAUDE_CLI_MODEL`), which overrides `llm.model` (still
+  `null` in config), and HTTP providers have their own key
+  (`OPENROUTER_API_KEY`, `GROQ_API_KEY`). `JUDGE_PROVIDER` + `JUDGE_MODEL`
+  set the eval judge, with no fallback to the pipeline's settings. Use
+  `claude-cli` (the user's Claude subscription) for local testing and the
+  eval. Use free OpenRouter/Groq for the hosted demo, and a free model as the
+  judge. Never print a key. Every real call still needs the user's go-ahead,
+  `claude-cli` included: it spends subscription usage.
+- **The hosted demo must never use the user's Claude login.** Anything other
+  people can reach runs on free OpenRouter or Groq, sets `RISKPILOT_HOSTED=1`
+  (the client then refuses `claude-cli`), and has no `claude` CLI logged in.
+  Never add a code path that sends other people's requests through
+  `claude-cli`. Eval results describe the Claude configuration, not the
+  hosted model, so reports must name the provider and model.
 
 ## Environment
 

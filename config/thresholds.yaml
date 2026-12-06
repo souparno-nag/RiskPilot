@@ -55,7 +55,10 @@ cache:
                                  # as_of; also used by data_quality_router
 
 llm:
-  model: null                    # OpenRouter model string; OPENROUTER_MODEL
-                                 # in the environment or .env overrides it
-  temperature: 0.2
+  model: null                    # fallback pipeline model for any provider;
+                                 # the provider's own variable in .env
+                                 # (OPENROUTER_MODEL, GROQ_MODEL,
+                                 # CLAUDE_CLI_MODEL) overrides it. Provider
+                                 # choice is .env only (design §12.1)
+  temperature: 0.2               # HTTP providers; claude-cli has no flag
   max_retries: 3

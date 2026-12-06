@@ -293,8 +293,10 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Hosted rule: `RISKPILOT_HOSTED=1` refuses `claude-cli`; the hosted demo never uses the Claude login
 - [x] Tests with the subprocess and HTTP faked
   > `tests/test_llm_providers.py` (40 tests) with a fake `run` and `post`. The `no_network` guard in `tests/test_llm.py` now also fails any real subprocess and clears every adapter variable from the environment. Checked by breaking the temp dir, the `ANTHROPIC_*` stripping and `--tools ""` in turn: each fails its test. 413 pass.
-- [ ] Requirements, design, `CLAUDE.md` and `.env.example` updated
+- [x] Requirements, design, `CLAUDE.md` and `.env.example` updated
+  > Requirements: new §6.1 (providers per use, the hosted rule), §1, §4.7, §4.8, §4.11, §6, limitation 11 reworded and new limitation 13 (so T8.1 now says 13). Design: §12.1 rewritten, plus §2, §7, §14.2, §16, §17. Also README setup and the `llm.model` comment. `requirements.txt` needs nothing new: the CLI path uses `subprocess` and `tempfile`.
 - [ ] One real `claude-cli` smoke call (user)
+  > Blocked: waiting on the user to run `.venv/bin/python eval/llm_smoke.py --provider claude-cli` (one message on their Claude subscription).
 
 **Done when:** the user's smoke call on `claude-cli` returns a parsed JSON object.
 
@@ -480,7 +482,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [ ] What it does, architecture diagram, setup, run instructions
 - [ ] **Contamination sensitivity table** from T2.5
 - [ ] **Eval results** with strata breakdown and judge agreement
-- [ ] **Known limitations** — all 12 from Requirements §10, verbatim
+- [ ] **Known limitations** — all 13 from Requirements §10, verbatim
+  > 13 since 2026-12-06: T4.4 added "the eval measures a different model from the hosted demo".
 - [ ] Design decisions with the rejected alternative for each
 
 ### T8.2 Interview prep notes (not committed)

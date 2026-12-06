@@ -14,8 +14,15 @@ Requires Python 3.12.
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # then set OPENROUTER_API_KEY
+cp .env.example .env   # then choose a provider and fill in its settings
 ```
+
+The LLM provider is chosen per use in `.env` (design §12.1): `LLM_PROVIDER`
+for the pipeline (`openrouter`, `groq` or `claude-cli`) and `JUDGE_PROVIDER`
++ `JUDGE_MODEL` for the eval judge. `claude-cli` runs your own `claude -p`
+on your Claude subscription and is for local use only: a hosted deployment
+must set `RISKPILOT_HOSTED=1` (which refuses it) and use a free OpenRouter or
+Groq model.
 
 ## Tests
 

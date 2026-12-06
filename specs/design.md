@@ -50,7 +50,7 @@ Three principles drive every decision below:
                             │ calls
 ┌───────────────────────────▼─────────────────────────────┐
 │  Adapter layer               adapters/                   │
-│  yfinance client, OpenRouter client, cache, config       │
+│  yfinance client, LLM client, cache, config              │
 │  Only layer that touches network or disk.                │
 └─────────────────────────────────────────────────────────┘
 ```
@@ -274,7 +274,7 @@ riskpilot/
 │   ├── models.py               # all dataclasses / TypedDicts
 │   ├── adapters/
 │   │   ├── market_data.py      # yfinance + parquet cache
-│   │   ├── llm.py              # OpenRouter client wrapper
+│   │   ├── llm.py              # LLM client: OpenRouter, Groq, claude CLI
 │   │   └── config_loader.py
 │   ├── core/
 │   │   ├── returns.py          # price → log returns
@@ -316,7 +316,7 @@ riskpilot/
 │   ├── test_investigator.py    # loop bounds, no-repeat, termination
 │   └── test_guardrail.py
 ├── data/cache/                 # gitignored parquet cache
-├── .env.example                # OPENROUTER_API_KEY
+├── .env.example                # LLM provider, model and key settings (§12.1)
 ├── .python-version             # 3.12 (venv: python3.12 -m venv .venv)
 ├── pytest.ini                  # pythonpath = . so tests import riskpilot
 ├── requirements.txt
@@ -2008,35 +2008,112 @@ Turn it on with the first investigation — reconstructing it later means
 re-running everything.
 
 
-### 12.1 OpenRouter adapter (`adapters/llm.py`)
+### 12.1 LLM adapter (`adapters/llm.py`): one client, a provider per use
+
+Every LLM call goes through `LLMClient`. Three providers sit behind it:
+
+| Provider | Transport | Key | Model variable | Used for |
+|---|---|---|---|---|
+| `openrouter` (default) | POST `https://openrouter.ai/api/v1/chat/completions` | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` | the hosted demo (free tier); the judge |
+| `groq` | POST `https://api.groq.com/openai/v1/chat/completions` | `GROQ_API_KEY` | `GROQ_MODEL` | the hosted demo (free tier); the judge |
+| `claude-cli` | the user's Claude Code CLI, `claude -p` | none: the CLI's own subscription login | `CLAUDE_CLI_MODEL` (blank = CLI default) | local testing and the eval (T7.2), **never hosted** |
+
+The provider is chosen **per use** in `.env`, so the same code serves the
+hosted demo, personal testing and the eval:
+
+- **Pipeline** (investigator, writer, reviewer): `LLM_PROVIDER`, default
+  `openrouter`. The model is the provider's model variable, else `llm.model`
+  in config.
+- **Judge** (T7.2, §14.2): `JUDGE_PROVIDER` and `JUDGE_MODEL`. Neither falls
+  back to the pipeline's settings, so the judge is always a deliberate,
+  separate choice. It should be a different model family from the pipeline
+  (a free OpenRouter or Groq model when the pipeline runs on `claude-cli`).
+
+Each setting is read from the environment first, then `.env`. Why the split:
+the free tiers are too slow and too rate-limited for the eval (OpenRouter's
+free daily cap stopped a run after 5 calls; Groq's free tier allows about 8K
+tokens per minute, less than one ~14K-token writer call), and there is no
+budget for paid tiers.
+
+**Hosted rule: the hosted demo never uses the Claude login.** A Claude
+subscription is for its owner's own use, so `claude-cli` must never sit behind
+anything other people can reach. Any hosted deployment sets
+`RISKPILOT_HOSTED=1`, which makes the client refuse `claude-cli` for every
+role (the call fails before the CLI starts, with an error saying why), and
+uses `openrouter` or `groq`. The host must not have the `claude` CLI
+installed or logged in either. A hosted demo on free limits should show
+stored results from earlier runs rather than let every visitor trigger fresh
+LLM calls.
+
+**HTTP providers (OpenRouter, Groq).** Same request for both:
 
 ```python
-POST https://openrouter.ai/api/v1/chat/completions
-headers: {"Authorization": f"Bearer {OPENROUTER_API_KEY}"}
+POST <provider url>
+headers: {"Authorization": f"Bearer {<PROVIDER>_API_KEY}"}
 body:    {"model": <configurable>, "messages": [...],
           "temperature": 0.2, "response_format": {"type": "json_object"}}
 ```
-- Model string comes from config, not hardcoded — the point of OpenRouter is
-  swapping models without touching code.
+- Model string comes from `.env` or config, not hardcoded, so models are
+  swapped without touching code.
 - `temperature=0.2`: this is reporting, not creative writing.
-- Retry with exponential backoff on 429/5xx, max 3 attempts.
+- Groq's JSON mode rejects a request whose messages never mention "JSON";
+  every RiskPilot prompt asks for a JSON object, so this holds.
+
+**`claude-cli`.** One subprocess per attempt:
+
+```
+claude -p --output-format json --tools "" --strict-mcp-config
+       --disable-slash-commands --safe-mode --no-session-persistence
+       --system-prompt <JSON-only instruction> [--model $CLAUDE_CLI_MODEL]
+```
+- `--tools ""` turns off every built-in tool, `--strict-mcp-config` (with no
+  `--mcp-config`) loads no MCP server, `--disable-slash-commands` no skills,
+  and `--safe-mode` no user customizations (CLAUDE.md, hooks, plugins, custom
+  agents). `--no-session-persistence` saves no transcript. A short system
+  prompt replaces the coding-agent one: reply with exactly one JSON object.
+- `--bare` is not used: it would skip the subscription login and accept only
+  `ANTHROPIC_API_KEY`.
+- The prompt goes on **stdin**, never in argv. A system message in a message
+  list joins the system prompt; the rest is flattened into one user turn
+  (every caller sends a single user message).
+- Each attempt runs in a **fresh empty temporary directory**, removed
+  afterwards, so no project CLAUDE.md or settings load.
+- The child's environment drops every `ANTHROPIC_*` variable, so it can only
+  use the subscription login and never bills an API key. It also drops the
+  OpenRouter and Groq keys, and the `CLAUDE_CODE_*` / `CLAUDECODE` session
+  variables of any Claude Code session it is launched from (so it never
+  attaches to it). It keeps `CLAUDE_CODE_OAUTH_TOKEN`.
+- The reply is the JSON result's `result`. `model` is the `modelUsage` entry
+  with the most output tokens. Prompt tokens are `input_tokens` plus both
+  cache counts; completion tokens are `output_tokens`.
+- No temperature control: the CLI has no flag for it, so `claude-cli` runs at
+  the model's default. Two runs on identical input vary more than at 0.2.
+  The eval reports that and measures inter-run variance (§14.2).
+- One attempt times out at 300 s wall clock (an HTTP timeout is per read,
+  not total). The investigator's own 60 s deadline still applies (§12.0).
+
+**Failure handling (all providers).**
+- Retry with exponential backoff, max 3 attempts.
 - On terminal failure: append to `state["errors"]` and return `None` — the
   pipeline continues and the dashboard shows numbers without commentary
   (graceful degradation, §7 of requirements).
 - Never let an LLM exception propagate out of the node.
 
-**Interface (T4.2).** `LLMClient.from_config(cfg)` takes `llm.temperature`
-and `llm.max_retries` (read as the total number of attempts: 3). It reads
-`OPENROUTER_API_KEY` from the environment, else from `.env`. The model is
-`OPENROUTER_MODEL` from the environment or `.env` when set, else
-`llm.model`, so the model can be swapped without touching code or the
-committed config. `client.call(prompt, *, stage, errors)` takes one user-message string
-or a list of `{"role", "content"}` messages. It returns an `LLMResponse`:
+**Interface (T4.2, T4.4).** `LLMClient.from_config(cfg, role="pipeline")`
+(or `role="judge"`) resolves the provider, model and key as above, takes
+`llm.temperature` and `llm.max_retries` (read as the total number of
+attempts: 3), and reads `RISKPILOT_HOSTED`. It never raises: a configuration
+problem (no or unknown provider, a missing key, a missing model for an HTTP
+provider, `claude-cli` when hosted) is in `client.problem`, and every call
+fails with it before any request. `client.describe()` gives
+`"provider (model)"` for printing, never the key. `client.call(prompt, *,
+stage, errors)` takes one user-message string or a list of `{"role",
+"content"}` messages. It returns an `LLMResponse`:
 
-- `content`: the message text.
+- `content`: the reply text.
 - `parsed`: the text as a JSON object, with a Markdown fence stripped, or
   `None`.
-- `model`: what OpenRouter reports using.
+- `model`: what the provider reports using.
 - `prompt_tokens`, `completion_tokens`: `None` if the response has no usage.
 - `latency_s` and `attempts`.
 
@@ -2044,21 +2121,33 @@ On terminal failure `call` returns `None` and appends one message to the
 caller's `errors` list. The node then returns `{"errors": errors}`, since the
 adapter never touches state. `call` never raises.
 
-- *Retried*: HTTP 429 and 5xx, timeouts and connection errors, a 200 whose
-  body is an error with a 429/5xx code, and a 200 that isn't JSON or has no
-  message content. The wait before attempt *k+1* is `1 s · 2^(k-1)`, or
-  `Retry-After` if that is longer, capped at 20 s. One HTTP attempt times out
-  at 60 s.
-- *Not retried*: any other 4xx (401 key, 402 credits, 400 a request the model
-  rejects), and an error body with such a code. Repeating them cannot help. A
-  missing model or key fails before any request.
+- *Retried, HTTP*: 429 and 5xx, timeouts and connection errors, a 200 whose
+  body is an error with a 429/5xx code (or a non-numeric code), and a 200
+  that isn't JSON or has no message content. The wait before attempt *k+1*
+  is `1 s · 2^(k-1)`, or `Retry-After` if that is longer, capped at 20 s. One
+  HTTP attempt times out at 60 s.
+- *Retried, claude-cli*: a timeout, output that isn't the JSON result, an
+  empty result, and a reported error that reads as transient (overloaded,
+  5xx, rate limit, connection).
+- *Not retried, HTTP*: any other 4xx (401 key, 402 credits, 400 a request the
+  model rejects), and an error body with such a code. Repeating them cannot
+  help.
+- *Not retried, claude-cli*: the CLI missing from `PATH`, a non-zero exit with
+  no JSON result (stderr goes in the error), and any other reported error,
+  including the subscription's usage limit and a missing login: a retry
+  would only spend usage.
+- A configuration problem fails before any request.
 - *Malformed JSON* in a successful response is not an adapter failure:
   `parsed` is `None` and the node decides (the reviewer retries once, §17).
 - *The key* goes only in the `Authorization` header. It is never logged or put
   in an error message.
 
+Tests fake both transports (`post=` and `run=`): `tests/test_llm.py` and
+`tests/test_llm_providers.py`, whose shared guard fails any real HTTP request
+or subprocess.
+
 **Per-stage logging (§17.1).** Every call, successful or not, produces a
-`CallRecord`: `stage`, requested `model`, `ok`, `attempts`, `latency_s` (wall
+`CallRecord`: `stage`, `provider`, requested `model`, `ok`, `attempts`, `latency_s` (wall
 clock including backoff), the token counts, `error`, and a timestamp. Records
 go to the `riskpilot.llm` logger and to `client.records`. `from_config` also
 appends them as JSON lines to `eval/llm_calls.jsonl` (gitignored).
@@ -2391,11 +2480,19 @@ Binary rubric, as in the paper: 1 if the output contains the expected
 information without contradicting it, else 0. Each case judged 3× (LLM scoring
 is stochastic); report the mean.
 
+**Who runs what (§12.1).** The pipeline under test runs on `claude-cli` (the
+user's Claude subscription, `LLM_PROVIDER=claude-cli`). The judge is
+`LLMClient.from_config(cfg, role="judge")`: `JUDGE_PROVIDER` and
+`JUDGE_MODEL`, a free OpenRouter or Groq model, so judge and pipeline are
+different model families. Every results file records both providers and
+models. Eval results describe the Claude configuration, not the free model
+the hosted demo runs, and the report says so.
+
 **Reliability checks — an unvalidated judge score is a vibe:**
 - **Judge-human agreement**: hand-score ≥5 cases yourself, blind to the judge's
-  verdict, and report agreement. The judge is an LLM of the same class as the
-  system under test and shares its blind spots; this bounds how much the
-  headline number can be trusted.
+  verdict, and report agreement. The judge is a different model family from
+  the system under test, but still an LLM, and a weaker free model judging a
+  stronger one; this bounds how much the headline number can be trusted.
 - **Inter-run variance**: if the judge flips its own verdict across the 3 runs
   on identical output, the rubric is too vague — tighten it before quoting any
   score.
@@ -2629,9 +2726,12 @@ cache:
                                  # as_of; also used by data_quality_router
 
 llm:
-  model: null                    # OpenRouter model string; OPENROUTER_MODEL
-                                 # in the environment or .env overrides it
-  temperature: 0.2
+  model: null                    # fallback pipeline model for any provider;
+                                 # the provider's own variable in .env
+                                 # (OPENROUTER_MODEL, GROQ_MODEL,
+                                 # CLAUDE_CLI_MODEL) overrides it. Provider
+                                 # choice is .env only (§12.1)
+  temperature: 0.2               # HTTP providers; claude-cli has no flag
   max_retries: 3
 ```
 
@@ -2679,8 +2779,9 @@ contains duplicates.
 | Portfolio ticker < min_observations rows | Abort, same as missing | Error naming the holding and its row count |
 | Covariance matrix singular | Fall back to diagonal (variance-only) | Warning: diversification benefit unavailable |
 | Kupiec edge case (0 or all breaches) | Finite LR via `xlogy`; 0 breaches → `inconclusive`, all breaches → `miscalibrated`, note attached | ⚠ badge with explanation |
-| OpenRouter 429 | Backoff retry ×3 | Spinner continues |
-| OpenRouter terminal failure | Node returns None, appends to errors | Dashboard shows metrics, commentary section shows failure notice |
+| LLM 429 / 5xx / overloaded (any provider) | Backoff retry ×3 | Spinner continues |
+| LLM terminal failure (any provider; includes the Claude subscription's usage limit) | Node returns None, appends to errors | Dashboard shows metrics, commentary section shows failure notice |
+| LLM provider misconfigured, or `claude-cli` with `RISKPILOT_HOSTED` set | Fails before any request, appends to errors | Same as a terminal failure, with the reason |
 | Reviewer returns malformed JSON | Retry once, then inconclusive | ⚠ Review inconclusive |
 | Investigator hits iteration cap | Conclude from evidence so far, `terminated_by="iteration_cap"` | Hypothesis shown with "capped" label |
 | Investigator requests unknown tool | Return error into evidence, continue loop | Visible in evidence chain |
@@ -2754,7 +2855,7 @@ Follows the requirements milestones, with the dependency each step unblocks:
 
 **Steps 8, 9 and 10 are independent.** The tools need no LLM; the guardrail needs no LLM:
 8. `core/diagnostics.py` — all 8 tools as plain functions + `test_diagnostics.py`. **Build and test these before the loop exists.**
-9. `agents/commentary.py` + OpenRouter adapter.
+9. `agents/commentary.py` + LLM adapter (§12.1).
 10. `core/guardrail.py` — checks 1–3 + planted-failure tests (checks 4–5 wait on the investigator).
 
 11. `agents/investigator.py` + `graph/subgraph.py` — the ReAct loop, bounds, `Send` fan-out. **Test with a mocked LLM first**: a scripted always-call-tool mock proves the iteration cap fires, and a scripted conclude mock proves termination. Only then connect a real model.

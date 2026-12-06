@@ -12,7 +12,7 @@
 RiskPilot is a multi-agent, LangGraph-orchestrated pipeline that retrieves market
 data, computes single-asset and portfolio-level risk metrics, detects anomalies,
 validates its own risk estimates through backtesting, generates natural-language
-risk commentary via an LLM (routed through OpenRouter), and displays everything
+risk commentary via an LLM (a provider chosen per use, §6.1), and displays everything
 in a live Streamlit dashboard.
 
 This version upgrades the original scope from a linear "fetch → compute → detect
@@ -576,8 +576,9 @@ then render with failures flagged as before. This is a second genuine cycle,
 nearly free once the Investigator's loop infrastructure exists. It is a
 correction loop, not judgment; describe it as such.
 ### 4.7 Commentary Writer Agent
-- LLM call routed through **OpenRouter** (model configurable — e.g.,
-  Claude/GPT/open-weight model via one API).
+- LLM call through the configured provider (§6.1): OpenRouter or Groq on
+  their free tiers for the hosted demo, the Claude CLI for local testing and
+  the eval. Provider and model are configurable without touching code.
 - Input: structured risk snapshot + backtest results + anomaly records +
   **`InvestigationResult` for any escalated ticker**.
 - Output: desk-style natural language commentary per flagged asset + a
@@ -595,7 +596,7 @@ correction loop, not judgment; describe it as such.
   plainly when that is the finding, rather than reaching for a tidier story.
 
 ### 4.8 Reviewer Agent — Disagree-or-Commit *(new, inspired by FinCom / arXiv:2606.00939)*
-- A second, independent LLM call (via OpenRouter) that reviews the Commentary
+- A second, independent LLM call (same provider as the writer, §6.1) that reviews the Commentary
   Writer's draft against the same structured risk snapshot it was given —
   not a rubber stamp, a real second pass.
 - The reviewer returns one of **three** verdicts:
@@ -779,6 +780,9 @@ stated rule rather than by intuition, and the rule is written down in
   afterward turns the eval into a description of what the system already does.
 
 **Judge reliability** *(required — an unvalidated judge score is a vibe)*
+- The judge has its own provider and model (§6.1), a different model family
+  from the pipeline it scores: a free OpenRouter or Groq model judging the
+  Claude-run pipeline. Results record both.
 - Score every case with the LLM judge, 3 runs each, and report the mean.
 - **Hand-score at least 5 cases yourself, blind to the judge's verdict, and
   report judge-vs-human agreement.** Without this, "14/18" is an unverified
@@ -847,10 +851,34 @@ stated rule rather than by intuition, and the rule is written down in
 | Data | `yfinance`, `pandas`, `numpy` |
 | Anomaly detection | `scipy` (z-score), `scikit-learn` (Isolation Forest) |
 | Backtesting stats | `scipy.stats` (Kupiec test) |
-| LLM access | OpenRouter API (model configurable) |
+| LLM access | Per use (§6.1): OpenRouter or Groq API (free tiers), or the Claude Code CLI (`claude -p`) on the developer's Claude subscription |
 | Dashboard | Streamlit |
 | Config | YAML/JSON (optional) |
 | Caching/storage | Local parquet/CSV, optional SQLite for history |
+
+### 6.1 LLM providers per use *(added 2026-12-06)*
+
+There is no budget for paid API tiers, so the LLM provider is chosen per use,
+in `.env`, with no code change:
+
+| Use | Provider | Why |
+|---|---|---|
+| **Hosted demo** (anything other people can reach) | OpenRouter or Groq, free tier | Free; no personal credentials behind a public page |
+| **Local testing and the eval** (T7.2) | `claude-cli`: the unmodified Claude Code CLI (`claude -p`) on the developer's own Claude subscription | The free tiers are too slow and rate-limited for the eval: OpenRouter's free daily cap stopped a run after 5 calls, and Groq's ~8K tokens/minute is less than one writer call |
+| **Eval judge** | Its own provider and model, set separately: a free OpenRouter or Groq model | A different model family from the pipeline it judges |
+
+- **The hosted demo must never use the developer's Claude login.** A Claude
+  subscription is for its owner's own use, never for requests from other
+  people. A hosted deployment sets `RISKPILOT_HOSTED=1`, which makes the
+  pipeline refuse `claude-cli`, and the host has no `claude` CLI installed
+  or logged in. On free limits it should show stored results from earlier
+  runs rather than let every visitor trigger fresh LLM calls.
+- Claude CLI calls run with every tool off, from an empty directory so no
+  project instructions load, and never with an API key: they count against
+  the subscription's usage limits, like any other use of it.
+- Eval results describe the Claude configuration, not the free model the
+  hosted demo runs. Every report names the provider and model behind its
+  numbers (Known limitation 13).
 
 ---
 
@@ -1080,9 +1108,17 @@ around is a stronger signal than a clean-looking system with hidden holes.
 10. **The guardrail cannot verify subjective framing.** It checks numbers,
    attribution, direction, and causal language. A report that is factually
    correct but misleadingly emphasised will pass.
-11. **Eval judge is an LLM of the same class as the system under test**, with
-   correlated blind spots. Mitigated by human agreement checking on a subset,
-   not eliminated.
+11. **Eval judge is an LLM judging an LLM.** It is a different model family
+   from the pipeline (a free OpenRouter or Groq model judging Claude), which
+   reduces correlated blind spots, but it is also the weaker model judging
+   the stronger one. Mitigated by human agreement checking on a subset, not
+   eliminated.
 12. **Not investment advice and not a production risk system.** No intraday
    data, no derivatives, no liquidity or counterparty risk, no regulatory
    capital methodology.
+13. **The eval measures a different model from the hosted demo.** The eval
+   runs the pipeline on Claude (the developer's subscription), and the hosted
+   demo runs a free OpenRouter or Groq model, so the eval's scores say
+   nothing direct about the demo's commentary. The Claude CLI also has no
+   temperature setting, so eval runs vary more than the 0.2 the HTTP
+   providers use; inter-run variance is reported.
