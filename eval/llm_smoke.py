@@ -1,12 +1,15 @@
-"""One real OpenRouter call through the adapter (Design §12.1, tasks T4.2).
+"""One real call through the LLM adapter (Design §12.1, tasks T4.2, T4.4).
 
-Costs one tiny request. Needs OPENROUTER_API_KEY in .env and a model:
-OPENROUTER_MODEL in .env, ``llm.model`` in config/thresholds.yaml, or
-``--model`` to try one without editing either.
+Costs one tiny request: on OpenRouter or Groq a free-tier request, on
+claude-cli one message on your Claude subscription. The provider comes from
+``.env`` (``LLM_PROVIDER``, or ``JUDGE_PROVIDER`` with ``--role judge``), or
+from ``--provider`` to try one without editing it. The model is the
+provider's model variable (``OPENROUTER_MODEL``, ``GROQ_MODEL``,
+``CLAUDE_CLI_MODEL``; ``JUDGE_MODEL`` for the judge), or ``--model``.
 
-    .venv/bin/python eval/llm_smoke.py [--model <openrouter/model-id>]
+    .venv/bin/python eval/llm_smoke.py [--provider claude-cli] [--model sonnet] [--role judge]
 
-Prints the reply, the model OpenRouter routed to, tokens and latency. The
+Prints the reply, the model the provider reports, tokens and latency. The
 call is also appended to eval/llm_calls.jsonl like every other call.
 """
 
@@ -19,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from riskpilot.adapters import llm as llm_mod  # noqa: E402
 from riskpilot.adapters.config_loader import load_config  # noqa: E402
 from riskpilot.adapters.llm import LLMClient, usage_by_stage  # noqa: E402
 
@@ -27,13 +31,25 @@ PROMPT = 'Reply with this JSON object and nothing else: {"ok": true, "service": 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--model", help="OpenRouter model id; overrides OPENROUTER_MODEL / llm.model")
+    parser.add_argument("--role", choices=llm_mod.ROLES, default="pipeline", help="which .env settings to use")
+    parser.add_argument("--provider", choices=sorted(llm_mod.PROVIDERS), help="overrides the role's provider")
+    parser.add_argument("--model", help="overrides the role's model")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
 
-    client = LLMClient.from_config(load_config())
+    cfg = load_config()
+    client = LLMClient.from_config(cfg, role=args.role)
+    if args.provider and args.provider != client.provider:
+        # Re-resolve the key and model for the provider asked for.
+        client.provider = args.provider
+        client.api_key = llm_mod.load_api_key(provider=args.provider)
+        client.model = llm_mod.load_model(cfg, provider=args.provider, role=args.role)
     if args.model:
         client.model = args.model
+    if client.problem:
+        print(f"Not configured: {client.problem}")
+        return 1
+    print(f"{args.role}: {client.describe()}")
     errors: list[str] = []
     r = client.call(PROMPT, stage="smoke", errors=errors)
     if r is None:

@@ -1,8 +1,13 @@
-"""T4.2: OpenRouter adapter (Design §12.1). HTTP is faked: no request leaves the machine."""
+"""T4.2: OpenRouter adapter (Design §12.1). HTTP is faked: no request leaves the machine.
+
+The other providers (Groq, claude-cli) and per-use selection (T4.4) are in
+`tests/test_llm_providers.py`, which shares the guard below.
+"""
 
 from __future__ import annotations
 
 import json
+import subprocess
 
 import pytest
 import requests
@@ -14,10 +19,17 @@ from riskpilot.adapters.llm import OPENROUTER_URL, LLMClient, load_api_key, load
 KEY = "sk-or-test-not-a-real-key"
 MODEL = "vendor/some-model"
 
+# Every setting the adapter reads: none may leak in from the developer's shell.
+ADAPTER_VARS = (
+    llm_mod.PROVIDER_VAR, llm_mod.JUDGE_PROVIDER_VAR, llm_mod.JUDGE_MODEL_VAR, llm_mod.HOSTED_VAR,
+    *(p.key_var for p in llm_mod.PROVIDERS.values() if p.key_var),
+    *(p.model_var for p in llm_mod.PROVIDERS.values()),
+)  # fmt: skip
+
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
-    """Any real HTTP request from this module is a test bug.
+    """Any real HTTP request or subprocess from this module is a test bug.
 
     The adapter swallows every exception, so raising alone could go unseen:
     attempts are recorded and fail the test at teardown.
@@ -28,11 +40,16 @@ def no_network(monkeypatch):
         attempts.append(url)
         raise AssertionError("test tried to reach the network")
 
+    def no_subprocess(cmd, *a, **k):
+        attempts.append(cmd[0] if isinstance(cmd, list) else cmd)
+        raise AssertionError("test tried to run a real subprocess")
+
     monkeypatch.setattr(requests.Session, "request", boom)
-    monkeypatch.delenv(llm_mod.API_KEY_VAR, raising=False)
-    monkeypatch.delenv(llm_mod.MODEL_VAR, raising=False)
+    monkeypatch.setattr(subprocess, "run", no_subprocess)
+    for var in ADAPTER_VARS:
+        monkeypatch.delenv(var, raising=False)
     yield attempts
-    assert attempts == [], f"real HTTP request attempted: {attempts}"
+    assert attempts == [], f"real HTTP request or subprocess attempted: {attempts}"
 
 
 class FakeResponse:

@@ -3,7 +3,7 @@
 Runs the full graph for one ``as_of`` on cached market data. By default it
 is a DRY RUN: no LLM call, it only shows which tickers would be investigated
 and the most LLM calls that could take. ``--live`` runs the investigators on
-the real model (OPENROUTER_API_KEY and OPENROUTER_MODEL in .env) and prints
+the pipeline model (``LLM_PROVIDER`` and its settings in .env) and prints
 each evidence chain.
 
     .venv/bin/python eval/investigator_smoke.py --as-of 2020-03-20 --max-investigations 2
@@ -87,10 +87,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     client = LLMClient.from_config(cfg)
-    if not client.model or not client.api_key:
-        print("Needs OPENROUTER_API_KEY and OPENROUTER_MODEL in .env (or llm.model in config).")
+    if client.problem:
+        print(f"Not configured: {client.problem}")
         return 1
-    print(f"model: {client.model}, timeout {inv.timeout_seconds}s per investigation")
+    print(f"model: {client.describe()}, timeout {inv.timeout_seconds}s per investigation")
     state = run(cfg, as_of=args.as_of, llm=client, investigation_log=InvestigationLog())
     print_escalations(state)
     results = state.get("investigations") or []

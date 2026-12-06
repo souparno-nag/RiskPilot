@@ -287,11 +287,12 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > ⚠️ Hybrid tolerance, not purely relative. A 1% relative band on VaR ≈ 0.02 is ±0.0002 — it rejects every correctly-rounded figure.
 
 ### T4.4 LLM provider per use (added 2026-12-06)
-- [~] Provider chosen per use from `.env`: `LLM_PROVIDER` for the pipeline (`openrouter` default, `groq`, `claude-cli`), `JUDGE_PROVIDER` + `JUDGE_MODEL` for the T7.2 judge
-- [ ] Groq: OpenAI-compatible chat completions with the same body, retries and logging as OpenRouter
-- [ ] `claude-cli`: `claude -p --output-format json` with every tool off, run from a fresh empty temp directory, on the subscription login (API-key variables stripped from its environment)
-- [ ] Hosted rule: `RISKPILOT_HOSTED=1` refuses `claude-cli`; the hosted demo never uses the Claude login
-- [ ] Tests with the subprocess and HTTP faked
+- [x] Provider chosen per use from `.env`: `LLM_PROVIDER` for the pipeline (`openrouter` default, `groq`, `claude-cli`), `JUDGE_PROVIDER` + `JUDGE_MODEL` for the T7.2 judge
+- [x] Groq: OpenAI-compatible chat completions with the same body, retries and logging as OpenRouter
+- [x] `claude-cli`: `claude -p --output-format json` with every tool off, run from a fresh empty temp directory, on the subscription login (API-key variables stripped from its environment)
+- [x] Hosted rule: `RISKPILOT_HOSTED=1` refuses `claude-cli`; the hosted demo never uses the Claude login
+- [x] Tests with the subprocess and HTTP faked
+  > `tests/test_llm_providers.py` (40 tests) with a fake `run` and `post`. The `no_network` guard in `tests/test_llm.py` now also fails any real subprocess and clears every adapter variable from the environment. Checked by breaking the temp dir, the `ANTHROPIC_*` stripping and `--tools ""` in turn: each fails its test. 413 pass.
 - [ ] Requirements, design, `CLAUDE.md` and `.env.example` updated
 - [ ] One real `claude-cli` smoke call (user)
 
