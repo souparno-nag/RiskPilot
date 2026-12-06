@@ -479,7 +479,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > The investigation panel is the demo. It makes the agent's reasoning inspectable instead of asking anyone to trust a paragraph.
 
 ### T7.2 Eval harness
-- [ ] `eval/README.md` — case selection methodology, written **before** cases
+- [~] `eval/README.md` — case selection methodology, written **before** cases
 - [ ] `eval/cases.yaml` — ~18 cases: 5 high-vol, 4 calm, 4 breach-cluster, **5 random via `random.Random(42)`**
 - [ ] Each case sets `weights` + `as_of` and passes the same load-time validation as a live config — no benchmark as a holding, every holding in `peer_map`. Test: `test_eval_cases_pass_config_validation`
 - [ ] Expected summaries written **before first run**
