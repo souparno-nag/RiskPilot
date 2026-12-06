@@ -7,8 +7,11 @@ backtest_window: 250            # estimation window. Fetched as warm-up
 zscore_window: 60               # rolling baseline, excludes day t (§10.4)
 zscore_threshold: 3.0
 
-fat_tail_kurtosis: 6.0           # TUNE on the eval set — see §11.2;
-                                 # 3 would make the router a constant
+fat_tail_kurtosis: 25.0          # tuned on the eval set (T3.1, 2026-12-06,
+                                 # design §11.2): miscalibrated backtests
+                                 # send 15/18 cases to "both" at any value;
+                                 # any value above 21.3 gives 15/3 (83%),
+                                 # under the 85% guard, and 6.0 gave 18/0
 iforest_contamination: 0.02      # chosen from the sensitivity check in
                                  # README.md (2026-12-05), Design §10.4
 iforest_random_state: 42

@@ -22,8 +22,8 @@ Phase 1 (T1.1 `models.py`, T1.2 market data adapter, T1.3 returns), T2.1
 (single-asset risk), T2.3 (portfolio risk + `RiskSnapshot`), T2.4
 (backtest) and T2.5 (anomaly detection) are done, as is T2.2 (dashboard,
 confirmed by the user's `streamlit run`), so Phase 2 is complete. T3.1
-(state and deterministic routers) is done except `fat_tail_kurtosis` tuning,
-which waits for the eval set (T7.2). T3.2 (escalation) and T3.3 (main graph
+(state and deterministic routers) is done, `fat_tail_kurtosis` included
+(tuned on the eval set to 25.0 on 2026-12-06). T3.2 (escalation) and T3.3 (main graph
 wiring, dashboard Run invoking the graph) are done, so Phase 3 is complete.
 Phase 4 is done: T4.1 (diagnostic tools, confirmed on real data by the
 user's `eval/diagnostics_check.py` runs), T4.2 (OpenRouter adapter, mocked
@@ -38,9 +38,11 @@ cycle, tested with a fake writer and guardrail) are done, so Phase 6 is
 complete. T4.4 (LLM provider per use, added 2026-12-06) is done,
 confirmed by the user's real `claude-cli` smoke call. In Phase 7, T7.1
 (dashboard) is built and tested offline and waits on the user's live
-timing run. T7.2 (eval) has its README, 18 cases and validation test;
-every expected summary is a draft waiting on the user's review, and no
-eval run happens before that (`eval/README.md`). The free OpenRouter model
+timing run. T7.2 (eval) has its README, 18 cases, validation test and
+harness (`eval/run_eval.py`, dry run by default; protocol pre-registered
+in `eval/README.md`). Every expected summary is a draft waiting on the
+user's review; `--live` refuses until all are `reviewed`. Don't show the
+user per-case dry-run output (`--show-cases`) before that review. The free OpenRouter model
 has a daily request limit (HTTP 429 "free-models-per-day"); plan live runs
 around it, or run them on `claude-cli`. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix

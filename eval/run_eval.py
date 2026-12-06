@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime as dt
+import functools
 import hashlib
 import json
 import math
@@ -564,7 +565,10 @@ def synthetic_output() -> dict[str, str]:
     return {**sections, "added_observation": sentence * 2}
 
 
-def dry_run(cases, thresholds, probe, fetch, log=print) -> int:
+def dry_run(cases, thresholds, probe, fetch, log=print, show_cases: bool = False) -> int:
+    """Aggregates only, unless ``show_cases``: the per-case table is system
+    output, and the owner reviews the expected summaries without seeing it
+    (eval/README.md)."""
     drafts = [c["id"] for c in cases if c.get("expected_status") != SCORED_STATUS]
     base = case_config(cases[0], thresholds, probe)
     th = base.thresholds
@@ -578,8 +582,9 @@ def dry_run(cases, thresholds, probe, fetch, log=print) -> int:
             router[case["id"]] = r
         rows.append((case, esc, r, state.get("errors") or []))
 
-    log(f"{'case':38} {'as_of':10} {'router':7} {'max kurt':>14}  miscal  escalated (path)")
-    for case, esc, r, errors in rows:
+    if show_cases:
+        log(f"{'case':38} {'as_of':10} {'router':7} {'max kurt':>14}  miscal  escalated (path)")
+    for case, esc, r, errors in rows if show_cases else []:
         kurt = "-" if not r else f"{r['max_kurtosis']} {r['max_kurtosis_ticker']}"
         miscal = "-" if not r else ("yes" if r["miscalibrated"] else "no")
         escs = ", ".join(f"{e['ticker']} ({e['path']})" for e in esc) or "none"
@@ -625,6 +630,8 @@ def dry_run(cases, thresholds, probe, fetch, log=print) -> int:
         f"{JUDGE_EXTRA_BODY['max_completion_tokens']} completion cap = {per_call} (cap {CALL_TOKEN_CAP}); "
         f"pacing to {TPM_BUDGET} tokens/min")  # fmt: skip
     log(f"  hand-scoring sheet: {', '.join(hand_score_cases([c['id'] for c in cases]))}")
+    if not show_cases:
+        log("\nPer-case results hidden (--show-cases shows them): keep them out of the expected-summary review.")
     if drafts:
         log(f"\n{len(drafts)} case(s) still draft: --live refuses until every case is 'reviewed': {', '.join(drafts)}")
     log("\nDRY RUN: no LLM call made.")
@@ -762,12 +769,13 @@ def main(
     parser.add_argument("--cases-file", type=Path, default=CASES_PATH)
     parser.add_argument("--budget", action="store_true", help="apply the 180 s run budget (default: off)")
     parser.add_argument("--tpm", type=int, default=TPM_BUDGET, help="judge tokens per rolling minute")
+    parser.add_argument("--show-cases", action="store_true", help="dry run: print the per-case table")
     args = parser.parse_args(argv)
 
     cases = load_cases(args.cases_file)
     thresholds = yaml.safe_load(THRESHOLDS_PATH.read_text(encoding="utf-8"))
-    if probe is None:
-        probe = config_loader.yfinance_benchmark_probe
+    if probe is None:  # one real check of the benchmark, not one per case
+        probe = functools.lru_cache(maxsize=None)(config_loader.yfinance_benchmark_probe)
     try:
         if args.report:
             rd = RunDir(runs_dir, args.report)
@@ -777,7 +785,7 @@ def main(
             log(f"results: {path}")
             return 0
         if not args.live:
-            return dry_run(cases, thresholds, probe, fetch, log)
+            return dry_run(cases, thresholds, probe, fetch, log, show_cases=args.show_cases)
         return live(args, cases, args.cases_file, thresholds, probe, fetch, pipeline_factory, judge_factory,
                     Path(runs_dir), Path(results_dir), Path(planted_log), clock, sleep, log)  # fmt: skip
     except Stop as e:

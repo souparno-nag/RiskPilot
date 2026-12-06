@@ -199,13 +199,14 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
   > Note from T1.2: extend `test_historical_run_not_flagged_stale` to assert the router returns `"proceed"`. Use `market_data.is_stale` / `business_days_behind` so the router and the cache share one staleness rule.
   > Done: `graph/routers.py` uses `short_holdings` and `is_stale` directly, and `test_historical_run_not_flagged_stale` now asserts `"proceed"`. The abort test runs a small real LangGraph data stage (stub fetch/refetch/compute_risk, real router and `abort_run` node in `graph/nodes.py`): fetch → refetch → abort, error names XOM and its adapter reason, `compute_risk` never runs, weights unchanged. Routers take `(state, cfg)`, and T3.3 binds `cfg` with `functools.partial`. "Frozen feed" = a holding's trailing 5 prices equal. Design §11 updated for all three. Supporting tests in `tests/test_routers.py` (stale/frozen refetch once then proceed, context tickers exempt, short holding aborts with its row count).
 - [x] `anomaly_method_router` — two outputs, `"zscore"` (near-normal or low sample) and `"both"` (fat tails or miscalibrated); must **not** branch on `inconclusive`
-- [ ] `fat_tail_kurtosis` tuned on the eval set so the router actually splits cases
+- [x] `fat_tail_kurtosis` tuned on the eval set so the router actually splits cases
+  > Done 2026-12-06 with `eval/run_eval.py`'s dry run on the 18 cases: 25.0 (was 6.0). Miscalibrated backtests send 15/18 to `"both"` at any threshold. 6.0 gave 18/0; any value above 21.3 gives 15/3 (83%), under the 85% guard. Plainly: the router discriminates through miscalibration, not kurtosis, on this universe; at 25 the kurtosis condition is redundant on this set. Escalations unchanged. In-sample. Design §11.2 and §16 updated.
   > Waiting on `eval/cases.yaml` (T7.2); tune it there and report the branch split (§11.2). Early read on cached real data (2026-12-05): the max holding excess kurtosis over 504-day windows ending monthly 2016–2026 (127 overlapping windows) has a median of 10.7. On kurtosis alone, 6.0 → 75% `"both"`, 10 → 57%, 12 → 30%. Miscalibration only adds to `"both"`, so 6.0 is likely near or over the ~85% guard on a high-vol-heavy eval set.
   > T3.2 sweep (113 month-end dates, 2017-06 to 2026-10): the router chose `"both"` on 111 (98%). Kurtosis alone accounted for ~75% of windows, so most of the rest comes from `"miscalibrated"` backtests: Christoffersen flags clustering even in calm windows (4 of 5 holdings on 2017-06-30). Tuning `fat_tail_kurtosis` alone may not bring the split under 85%.
 - [x] Tests: `test_router_low_sample`, `test_router_near_normal_zscore`, `test_router_miscalibrated`, `test_router_ignores_inconclusive`
   > In `tests/test_routers.py`. The low-sample cutoff is `min_observations` (250) from config rather than a literal (design §11.2).
 
-> Next: T3.1 is done except `fat_tail_kurtosis` tuning, which needs the eval set (T7.2).
+> T3.1 done: `fat_tail_kurtosis` tuned on the eval set (25.0), see above.
 
 ### T3.2 Escalation router ⭐
 - [x] Three eligibility paths (Design §11.3):
@@ -497,11 +498,16 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Each case sets `weights` + `as_of` and passes the same load-time validation as a live config — no benchmark as a holding, every holding in `peer_map`. Test: `test_eval_cases_pass_config_validation`
 - [~] Expected summaries written **before first run**
   > Blocked: all 18 are drafted from public knowledge of each period, never from system output, and marked `expected_status: draft`. Waiting on the owner's review. The owner is writing `breach_cluster_2026_11` (after the drafter's knowledge). No eval run until every case is `reviewed`.
-- [ ] `eval/run_eval.py` — judge 3× per case, binary rubric
-- [ ] Hand-score ≥5 cases blind; report judge-human agreement
-- [ ] Report inter-run variance
-- [ ] Metrics: anomaly router branch split, escalation rate by trigger path, tool-call efficiency, hypothesis distribution (incl. **inconclusive rate**), mean iterations, cap rate, hypothesis accuracy on known cases, reviewer base rates + catch rate + guardrail correlation
-- [ ] **Ablation run** with the Investigator disabled
+- [x] `eval/run_eval.py` — judge 3× per case, binary rubric
+  > Built 2026-12-06: dry run by default; `--live` (pinned claude-cli pipeline, Groq judge 3× with `riskpilot/prompts/judge.txt`), `--ablation`, `--resume`, `--report`. Each judge call ≤ 4,000 tokens (completion cap 1,200, `reasoning_effort: low`), paced under 6,000 tokens per rolling minute. 18 tests in `tests/test_run_eval.py`, every LLM faked. Protocol pre-registered in `eval/README.md` "Running the eval".
+- [~] Hand-score ≥5 cases blind; report judge-human agreement
+  > Sheet built: 6 cases by `random.Random(42)`, written before judging, no verdict on it. Waiting on the live run, then the owner's scores (`--report`).
+- [~] Report inter-run variance
+  > Computed by the harness (mean variance of the 3 verdicts, unanimous share, flipped cases); waiting on the live run.
+- [~] Metrics: anomaly router branch split, escalation rate by trigger path, tool-call efficiency, hypothesis distribution (incl. **inconclusive rate**), mean iterations, cap rate, hypothesis accuracy on known cases, reviewer base rates + catch rate + guardrail correlation
+  > All computed by `eval/eval_metrics.py` from transcripts and per-case logs; waiting on the live run. From the dry run already: escalation 11/18 cases (paths: 19 a, 1 b, 1 c tickers); router 15/3 at 25.0.
+- [~] **Ablation run** with the Investigator disabled
+  > `--ablation` built (`build_graph(investigate=False)`), on the 11 escalated cases; waiting on the live run.
 
 **Done when:** results JSON contains every metric in Design §14.3 and ≥5 of 18 cases escalated.
 

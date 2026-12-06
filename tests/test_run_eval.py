@@ -205,6 +205,10 @@ def test_dry_run_makes_no_llm_call(tmp_path):
     assert "judge: 9 main + 6 ablation = 15 verdicts" in out
     assert "1 case(s) still draft" in out and "calm_quiet" in out
     assert not (tmp_path / "runs").exists()
+    assert "NVDA (a)" not in out and "Per-case results hidden" in out  # per-case table hidden by default
+    h.lines.clear()
+    assert h.run("--show-cases", pipeline_factory=boom, judge_factory=boom) == 0
+    assert "NVDA (a)" in "\n".join(h.lines)
 
 
 def test_live_refuses_drafts(tmp_path):

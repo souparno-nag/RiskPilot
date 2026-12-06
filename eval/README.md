@@ -217,6 +217,62 @@ so it is counted as one, not as a wrong answer. (Confirmed by the owner.)
    the case, ticker, escalation path (if any), hypothesis and
    `terminated_by`.
 
+## Running the eval (pre-registered 2026-12-06, before any run)
+
+`eval/run_eval.py` applies these rules; `tests/test_run_eval.py` checks them
+with fake LLMs.
+
+- **No run with a draft.** `--live` refuses while any case is not
+  `expected_status: reviewed`. The dry run prints only aggregates; its
+  per-case table (`--show-cases`) is system output, so it stays unread until
+  the review is done.
+- **Pipeline:** `claude-cli` with `CLAUDE_CLI_MODEL` pinned (the run refuses
+  otherwise), every case, the whole graph, no run budget (the eval scores
+  the full pipeline; `--budget` applies the 180 s one). Each case's
+  investigator, reviewer and LLM-call logs are kept apart under
+  `eval/runs/<run_id>/logs/`, with every transcript.
+- **Judge:** `JUDGE_PROVIDER`/`JUDGE_MODEL` (Groq `openai/gpt-oss-120b`), a
+  different model family (the run refuses `claude-cli`). The rubric is
+  `riskpilot/prompts/judge.txt`: binary, 1 only if every point of
+  `expected` is in the output and nothing contradicts it. The judge sees
+  `expected` and the final text as it renders (reviewer revisions and
+  observation included, flagged or not), never `context`. It is sent
+  `reasoning_effort: low` and `max_completion_tokens: 1200`.
+- **Token limits.** Each judge call's prompt estimate plus its completion
+  cap stays under 4,000 tokens, half of Groq's reported ~8,000 free tokens a
+  minute (not confirmed officially). Calls are paced so the tokens used in
+  any rolling minute, reasoning included, stay under 6,000, at least 3 s
+  apart.
+- **Case score:** the mean of 3 judge verdicts. The headline is the sum over
+  cases (for example 14.3/18), with the count of cases most verdicts passed,
+  and the same by stratum. A case with no checked commentary scores 0 three
+  times, without a judge call. A malformed verdict is retried once; a second
+  one counts as a failed call.
+- **Inter-run variance:** the mean, over cases, of the variance of the 3
+  verdicts, plus the share of unanimous cases and the cases that flipped.
+- **Blind hand-scoring:** 6 cases, `random.Random(42).sample` of the sorted
+  ids of cases with output. The sheet (`eval/runs/<run_id>/hand_scores.yaml`)
+  is written before any judging and never shows a verdict; the owner fills
+  it before opening the results. Agreement is the owner's score against the
+  judge's majority. The same sheet labels every reviewer `commit`
+  observation `substantive` or `restatement`, for the commit audit.
+- **Reviewer metrics:** base rates over every logged review (each correction
+  round reviews a fresh draft); the reviewer/guardrail correlation is φ
+  between "disagree" and "the guardrail failed the writer's draft". The
+  planted-error catch rate is T6.3's result, on its model, not rerun here.
+- **Guardrail failure rate:** the share of cases with commentary whose final
+  text failed the guardrail.
+- **Ablation (`--ablation`):** every case the main pass escalated, rerun with
+  the Investigator disabled (escalated tickers reach the writer
+  uninvestigated), judged 3 times; reported as off against on over that
+  same subset.
+- **Failed calls:** any failed call stops the run; `--live --resume RUN_ID`
+  continues it. The case in progress reruns from clean logs. A resume
+  refuses if the cases file or a provider or model changed.
+- **Anomaly router:** the branch split is reported over the set. Its
+  `fat_tail_kurtosis` (25) was tuned on this same set (T3.1), so the split is
+  in-sample.
+
 ## What an expected summary is
 
 `expected` is what a correct commentary for that case contains, as the judge
@@ -248,3 +304,6 @@ sees `context`.
 - `eval/select_breach_clusters.py`: the breach-cluster scan.
 - `tests/test_eval_cases.py`: validation, strata counts, the random draw,
   and the draft markers.
+- `eval/run_eval.py`: the harness (dry run by default); `eval/eval_metrics.py`:
+  the metrics; `riskpilot/prompts/judge.txt`: the rubric.
+- `tests/test_run_eval.py`: the harness with fake LLMs.

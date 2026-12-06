@@ -1409,6 +1409,21 @@ Report the branch split across the eval set. If one branch takes more than
 ~85% of cases, retune the threshold or say plainly that the router doesn't
 discriminate on this universe.
 
+**Tuned (T3.1, 2026-12-06, on the 18 eval cases): `fat_tail_kurtosis: 25`.**
+Miscalibrated backtests alone send 15 of 18 cases to `"both"` at any
+threshold, so kurtosis can only add to that branch. At 6.0 the split was
+18/0, a constant. Any value above 21.3, the highest max-kurtosis among the
+3 cases with no miscalibrated holding, gives 15/3 (83% `"both"`), under the
+85% guard. Said plainly: on this universe the router discriminates through
+miscalibration, not kurtosis. At 25 the kurtosis condition fires on 2 cases
+that were already miscalibrated, so it is redundant on this set. The 3
+`"zscore"` cases are low-volatility periods. Escalations are unchanged from
+6.0 (the forest found no path-(b) outlier in those 3). The split is
+in-sample: tuned and reported on the same set. Making the router
+discriminate more would mean narrowing "miscalibrated" (Christoffersen
+flags clustered breaches even in calm windows, T3.2), a design change for
+the owner.
+
 Note `status == "miscalibrated"` — an `inconclusive` result must **not**
 trigger the extra path. Treating "we couldn't tell" as "something's wrong"
 routes on noise.
@@ -2599,6 +2614,27 @@ draft) and, where the cause is public, `known_answer` (tickers or
 owner. 2026-11-24 is after the drafter's knowledge; the owner writes its
 `expected`.
 
+*The harness (`eval/run_eval.py`, built 2026-12-06).* The protocol is
+pre-registered in `eval/README.md` "Running the eval". The default is a dry
+run: the deterministic half of every case, aggregates only (the per-case
+table, `--show-cases`, is kept out of the expected-summary review), the
+router split with a threshold sweep, call counts and judge prompt size.
+`--live` refuses drafts, and requires `claude-cli` with `CLAUDE_CLI_MODEL`
+for the pipeline and a non-claude judge. It runs every case through
+`build.run` with per-case logs under `eval/runs/<run_id>/logs/`, then
+(`--ablation`) every escalated case with `build_graph(...,
+investigate=False)`, which keeps the writer, reviewer, guardrail and
+correction cycle but skips the investigator. It writes the blind
+hand-scoring sheet before any judging, then judges each final text 3 times.
+Each judge call is capped (prompt estimate + `max_completion_tokens` 1,200
+≤ 4,000, with `reasoning_effort: low` through `LLMClient.extra_body`) and
+paced under 6,000 tokens per rolling minute. Any failed call stops the run
+with a `--resume` command; a resume refuses changed cases, providers or
+models. `eval/eval_metrics.py` computes every §14.3 metric from the
+transcripts, per-case logs and judge records; `--report RUN_ID` rebuilds
+`eval/results_<run_id>.json` after hand-scoring. Dry run, 2026-12-06: 11 of
+18 cases escalate (21 tickers: 19 by path (a), 1 by (b), 1 by (c)).
+
 *Hypothesis-accuracy scoring* is pre-registered in `eval/README.md`
 ("Scoring rules"), set by the owner on 2026-12-06 before any run:
 - Only known items escalated by path (a) `anomaly_high` or (b)
@@ -2779,6 +2815,10 @@ flattering one.
 | `test_benchmark_must_resolve` | A benchmark the probe can't fetch fails at load |
 | `test_broken_config_reports_every_error` | Weights = 0.90 plus MSFT missing from `peer_map` raises one error naming both, without probing the network |
 | `test_peer_that_is_holding_stays_portfolio_tier` | With the example config, AAPL and MSFT are portfolio-tier only, context tier excludes them, and `universe` has no duplicates |
+| `test_full_run_produces_every_metric` | `run_eval.py --live --ablation` with fake pipeline and judge clients: every §14.3 key in the results, 3 judge verdicts per case per pass, judge calls paced under the per-minute token budget, `context` never in a judge prompt, the strict and lenient known-answer counts, a blank blind hand-scoring sheet |
+| `test_resume_after_a_failed_judge_call` / `_pipeline_call` | A failed call stops the run with a resume command; the resume reruns nothing already done, and a failed case reruns from clean logs |
+| `test_ablation_graph_skips_only_the_investigator` | `investigate=False`: no investigator call, escalations reach the writer uninvestigated, reviewer and guardrail still run |
+| `test_known_answer_scoring_rules` | Path-(c) items and missed escalations unscored; correct/wrong/inconclusive; market-wide and idiosyncratic split; regime_change on a market-wide item = 0.5 in the lenient count only |
 | `test_eval_cases_pass_config_validation` | Every case in `eval/cases.yaml`, merged with `thresholds.yaml`, passes all load-time validations; a benchmark-holding case fails. `tests/test_eval_cases.py` also checks the strata sizes, the seed-42 draw, the breach-cluster rule on cached prices, draft markers, and that no `expected` text names an outside event or quotes a figure |
 
 The five highest-value tests: `test_backtest_no_lookahead` (the most common and
@@ -2827,7 +2867,7 @@ backtest_window: 250            # estimation window. Fetched as warm-up
 zscore_window: 60               # rolling baseline, excludes day t (§10.4)
 zscore_threshold: 3.0
 
-fat_tail_kurtosis: 6.0           # TUNE on the eval set — see §11.2;
+fat_tail_kurtosis: 25.0          # tuned on the eval set (T3.1), §11.2;
                                  # 3 would make the router a constant
 iforest_contamination: 0.02      # JUSTIFY, don't default — see §10.4
                                  # record sensitivity check in README
