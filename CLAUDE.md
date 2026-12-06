@@ -38,7 +38,9 @@ cycle, tested with a fake writer and guardrail) are done, so Phase 6 is
 complete. T4.4 (LLM provider per use, added 2026-12-06) is done,
 confirmed by the user's real `claude-cli` smoke call. In Phase 7, T7.1
 (dashboard) is built and tested offline and waits on the user's live
-timing run; T7.2 (eval) is next. The free OpenRouter model
+timing run. T7.2 (eval) has its README, 18 cases and validation test;
+every expected summary is a draft waiting on the user's review, and no
+eval run happens before that (`eval/README.md`). The free OpenRouter model
 has a daily request limit (HTTP 429 "free-models-per-day"); plan live runs
 around it, or run them on `claude-cli`. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
