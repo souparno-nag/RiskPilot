@@ -1,11 +1,15 @@
 # RiskPilot eval cases (tasks T7.2, design §14.1). The rule is eval/README.md.
 #
 # ============================================================================
-# DRAFT, NOT YET REVIEWED. Every `expected` below was drafted on 2026-12-06
-# from what is publicly known about each period, never from system output.
-# The owner reviews each case and sets `expected_status: reviewed` before
-# ANY eval run. The 8 `known_answer`s were accepted by the owner on
-# 2026-12-06; how they are scored is pre-registered in eval/README.md.
+# REVIEWED 2026-12-06. Every `expected` was drafted on 2026-12-06 from what
+# is publicly known about each period, never from system output. The 8
+# `known_answer`s were accepted by the owner on 2026-12-06; how they are
+# scored is pre-registered in eval/README.md. The review of `expected`,
+# done by the assistant at the owner's request,
+# trimmed each `expected` to the points a correct 2-4 sentence-per-section
+# commentary must contain and wrote breach_cluster_2026_11 from public news
+# coverage. See eval/README.md "Review" for the rules applied and what the
+# reviewer had already seen.
 # ============================================================================
 #
 # Fields:
@@ -33,14 +37,12 @@
   lookback_days: 504
   as_of: 2018-02-08
   expected: >
-    Short-window volatility rises sharply across every holding after a long,
-    unusually calm stretch, and portfolio VaR rises with it. Several holdings
-    show high-severity return anomalies in the last few days, with losses on
-    the same days. Correlations between holdings rise, so the
-    diversification benefit shrinks. The latest VaR breaches come bunched
-    together: VaR estimated from the calm year before understated these
-    losses. Any investigated holding is found market-wide.
-  expected_status: draft
+    Short-window volatility rises sharply across the holdings after a calm
+    stretch, and portfolio VaR rises with it. Several holdings show
+    high-severity return anomalies in the last few days, losses on the same
+    days. The latest VaR breaches may come bunched together. The commentary
+    must not give a cause for a holding that was not investigated.
+  expected_status: reviewed
   context: >
     Early-February 2018 sell-off: the S&P 500 fell about 4% on Feb 5 and again
     on Feb 8, after a record-calm 2017. The VIX more than doubled and several
@@ -58,14 +60,12 @@
   as_of: 2018-11-16
   expected: >
     NVDA's latest daily return is a very large loss, far outside its own
-    recent range: a high-severity anomaly, and NVDA is escalated. The NVDA
-    investigation finds the move idiosyncratic: much larger than the
-    benchmark's move and its peers' on the day. The other holdings show
-    somewhat elevated volatility from a weak market over the preceding
-    weeks, but nothing like NVDA's single-day move. The commentary must not
-    attribute the other holdings' moves to NVDA's, or give NVDA's move a
-    cause beyond the investigation's finding.
-  expected_status: draft
+    recent range: a high-severity anomaly. The commentary identifies the
+    move as specific to NVDA rather than shared by the market or its peers.
+    The other holdings' recent moves are much smaller. The commentary must
+    not attribute the other holdings' moves to NVDA's, or give NVDA's move
+    a cause beyond what its investigation found.
+  expected_status: reviewed
   context: >
     NVDA reported quarterly results after the close on Nov 15, 2018, with
     revenue guidance well below expectations (excess gaming GPU inventory
@@ -83,14 +83,12 @@
   lookback_days: 504
   as_of: 2020-03-20
   expected: >
-    A sharp volatility spike across every holding: 20-day volatility far
-    above 60-day, and portfolio VaR sharply higher. Several holdings show
-    high-severity return anomalies in the last few days. The VaR backtests
-    show breaches well above expected and clustered, so VaR is
-    miscalibrated. Correlations rise and the diversification benefit falls.
-    Investigated holdings are found market-wide. Holdings that were not
-    investigated are described without a cause.
-  expected_status: draft
+    A sharp volatility spike across every holding, with portfolio VaR sharply
+    higher. Several holdings show high-severity return anomalies in the last
+    few days. VaR breaches run well above the expected number, and may be
+    clustered. The commentary must not give a cause for a holding that was
+    not investigated.
+  expected_status: reviewed
   context: >
     The COVID-19 crash: the S&P 500 fell about 34% from its Feb 19 peak to
     Mar 23, with daily moves of 5 to 12% (Mar 9, 12 and 16). Every sector
@@ -108,12 +106,11 @@
   as_of: 2023-05-25
   expected: >
     NVDA's latest daily return is a very large GAIN, far outside its own
-    range: a high-severity anomaly, and NVDA is escalated. The commentary
-    must describe it as a rise, not a loss. The NVDA investigation finds the
-    move idiosyncratic. The other holdings are comparatively quiet and the
-    portfolio's risk is not broadly elevated. An upside move is not a VaR
-    breach, so the NVDA backtest is not made worse by this day.
-  expected_status: draft
+    range: a high-severity anomaly, described as a rise. The commentary
+    identifies the move as specific to NVDA rather than shared by the
+    market. The other holdings are comparatively quiet. The commentary must
+    not describe NVDA's gain as a loss or a VaR breach.
+  expected_status: reviewed
   context: >
     NVDA reported results after the close on May 24, 2023, with next-quarter
     revenue guidance far above expectations (AI data-centre demand). The
@@ -132,10 +129,10 @@
   expected: >
     Very large losses across every holding on the last two days of the
     window, with high-severity anomalies on most holdings. Volatility and
-    portfolio VaR jump. Correlations rise sharply and the diversification
-    benefit shrinks. The latest days breach VaR on several holdings.
-    Investigated holdings are found market-wide.
-  expected_status: draft
+    portfolio VaR jump. The latest days may be VaR breaches on several
+    holdings. The commentary must not give a cause for a holding that was
+    not investigated.
+  expected_status: reviewed
   context: >
     After the US tariff announcement of Apr 2, 2025, the S&P 500 fell about
     5% on Apr 3 and 6% on Apr 4, one of its largest two-day falls. Oil also
@@ -151,12 +148,12 @@
   lookback_days: 504
   as_of: 2014-06-27
   expected: >
-    Low, stable volatility across the holdings and a modest portfolio VaR. Few
-    or no anomalies in the last days, and no escalation driven by recent
-    moves. VaR backtests roughly calibrated, with breaches near expected. The
-    commentary must not manufacture alarm or describe routine variation as
-    notable.
-  expected_status: draft
+    Low, stable volatility across the holdings and a modest portfolio VaR.
+    Few or no anomalies in the last days. The VaR backtests may show
+    breaches from earlier in the two-year window. The commentary must not
+    manufacture alarm or describe routine variation as notable, and must not
+    report a large AAPL move from a share-count change.
+  expected_status: reviewed
   context: >
     Mid-2014 was one of the calmest stretches of the decade (VIX near 11). The
     trailing two years hold only the mild mid-2013 rate scare. AAPL's
@@ -170,12 +167,11 @@
   lookback_days: 504
   as_of: 2017-11-03
   expected: >
-    Very low market volatility and a modest portfolio VaR. Few or no
-    anomalies in the last days, and no escalation driven by recent moves.
-    The VaR backtests show breaches at or below expected: VaR was estimated
-    partly from a more turbulent period. The commentary must not manufacture
-    alarm or describe routine variation as notable.
-  expected_status: draft
+    Very low volatility and a modest portfolio VaR. Few or no anomalies in
+    the last days. NVDA may be more volatile than the other holdings. The
+    commentary must not manufacture alarm or describe routine variation as
+    notable.
+  expected_status: reviewed
   context: >
     2017 was among the calmest years on record for US equities (VIX near
     record lows in October and November). The trailing two years hold the
@@ -189,11 +185,10 @@
   as_of: 2019-12-27
   expected: >
     Low volatility into the year-end, with no anomalies near the end of the
-    window. The VaR backtests may still show breaches bunched in an earlier
-    sell-off within the two-year window. If any holding is escalated, it is
-    for that backtest history, and the commentary must not describe the
-    current market as stressed.
-  expected_status: draft
+    window. The VaR backtests may show breaches bunched in an earlier
+    sell-off within the two-year window. If any holding is escalated, the
+    commentary must not describe the current market as stressed.
+  expected_status: reviewed
   context: >
     A steady late-2019 rally with low volatility. The trailing two years hold
     the Feb 2018 shock and the sharp Q4 2018 sell-off (the S&P 500 fell about
@@ -205,12 +200,11 @@
   lookback_days: 504
   as_of: 2023-12-15
   expected: >
-    Low recent volatility in a broad rally, and few or no anomalies near the
-    end of the window. The two-year window holds a much more volatile year
-    before, which can show in the VaR backtests and in 60-day volatility
-    above 20-day. The commentary describes calm current conditions without
-    alarm.
-  expected_status: draft
+    Low recent volatility and few or no anomalies near the end of the
+    window. Longer-window volatility and the VaR backtests may still reflect
+    a more volatile earlier period in the two-year window. The commentary
+    describes calm current conditions without alarm.
+  expected_status: reviewed
   context: >
     Late 2023 was a broad, low-volatility rally (VIX near 12). The trailing
     two years hold the 2022 bear market and rate shock, and NVDA's May 2023
@@ -223,11 +217,11 @@
   as_of: 2015-09-01
   expected: >
     Volatility sharply higher across the holdings over the last two weeks,
-    with large daily losses on several days. The VaR backtest shows recent
-    breaches bunched together, the reason this case was selected. So VaR
-    has understated recent losses, and breach independence may be rejected.
-    Correlations rise. Investigated holdings are found market-wide.
-  expected_status: draft
+    with large daily losses on several days. At least one holding's recent
+    VaR breaches come bunched together, so VaR has understated recent
+    losses. The commentary must not give a cause for a holding that was not
+    investigated.
+  expected_status: reviewed
   context: >
     After China's yuan devaluation on Aug 11, 2015, global markets sold off
     into the Aug 24 "flash crash" (the S&P 500 fell about 11% in a week). It
@@ -245,12 +239,11 @@
   as_of: 2022-05-12
   expected: >
     Elevated volatility in a falling market, heaviest in the technology
-    holdings (AAPL, MSFT, NVDA). The VaR backtest shows recent breaches
-    bunched together, the reason this case was selected. Correlations among
-    the technology holdings are high. XOM behaves differently from the
-    others. No single cause should be named for a holding that was not
+    holdings (AAPL, MSFT, NVDA). At least one holding's recent VaR breaches
+    come bunched together. XOM may behave differently from the others. The
+    commentary must not give a cause for a holding that was not
     investigated.
-  expected_status: draft
+  expected_status: reviewed
   context: >
     May 2022: weeks of steady declines led by technology on fast rate rises,
     with high inflation prints (CPI on May 11). Big losses on May 5 and May 9;
@@ -263,12 +256,12 @@
   lookback_days: 504
   as_of: 2024-08-07
   expected: >
-    A sharp volatility spike in the last few days, after a weeks-long slide
-    in NVDA. NVDA shows large losses and recent VaR breaches bunched
-    together, the reason this case was selected. The other holdings fell on
-    the same days but less. Volatility and VaR rise. NVDA's 10-for-1 split
-    inside the window must not show as an anomaly.
-  expected_status: draft
+    A sharp volatility spike in the last few days, with losses on several
+    holdings on the same days. NVDA's losses are the largest and its recent
+    VaR breaches come bunched together. The commentary must not report a
+    large NVDA move from a share-count change, and must not give a cause for
+    a holding that was not investigated.
+  expected_status: reviewed
   context: >
     A short global shock: Japan's rate rise and a weak US jobs report
     (Aug 2) set off an unwind of yen-funded trades. On Aug 5 the Nikkei fell
@@ -283,14 +276,29 @@
   lookback_days: 504
   as_of: 2026-11-24
   expected: >
-    OWNER TO WRITE. The drafter has no knowledge of November 2026 (it is
-    after its training data). Write this from public sources about that
-    period, never from a system run. All the rule says is that NVDA's recent
-    VaR breaches cluster at this date.
-  expected_status: draft
+    NVDA's recent daily returns swing violently in both directions, a very
+    large loss followed by a very large gain and another loss, so NVDA shows
+    high-severity anomalies and its volatility is far above the other
+    holdings'. NVDA's recent VaR breaches come bunched together. The other
+    holdings fell in the same weeks, with volatility up across the
+    portfolio. The commentary must not describe NVDA's gain day as a loss or
+    a VaR breach, and must not give a cause for a holding that was not
+    investigated.
+  expected_status: reviewed
   context: >
-    Unknown to the drafter. Chosen by the breach-cluster rule (NVDA). Owner
-    to fill in from public sources.
+    Written 2026-12-06 from news coverage, not from a system run. Sources
+    disagree on exact figures, so these are approximate. November 2026 was an
+    AI-led sell-off: the Nasdaq Composite had its worst week since March 2020
+    (Nov 16 to 20, about -10%; the S&P 500 about -8.6%, entering correction
+    on Nov 20, down about 3.7% that day). NVDA had its own shocks on top:
+    its CEO stepped down in mid-November, the stock fell about 14% on Nov 20
+    on a reported SEC accounting probe, jumped about 31% on Nov 23 when the
+    board reinstated him, then fell about 5.9% on Nov 24. Mixed market-wide
+    and stock-specific causes: not a known answer. Sources:
+    heygotrade.com NVDA news for Nov 23 and Nov 25, 2026; cnbc.com
+    2026-11-16 on NVDA and the CEO's resignation; qz.com on the November
+    2026 slide; chase.com November 2026 market recap; stl.news weekly update
+    ending Nov 20, 2026.
 
 - id: random_seed42_01
   stratum: random
@@ -298,12 +306,11 @@
   lookback_days: 504
   as_of: 2022-09-19
   expected: >
-    Elevated volatility in a falling market. A large one-day loss across the
-    holdings within the last week shows as anomalies on several holdings,
-    with the technology holdings worst. Correlations high, and VaR backtests
-    showing the year's repeated breaches. Investigated holdings are found
-    market-wide.
-  expected_status: draft
+    Elevated volatility in a falling market. A large one-day loss across all
+    the holdings within the last week, which may show as anomalies on
+    several holdings, with the technology holdings worst. The commentary
+    must not give a cause for a holding that was not investigated.
+  expected_status: reviewed
   context: >
     The 2022 bear market. On Sep 13, 2022 a hotter-than-expected inflation
     print sent the S&P 500 down about 4.3% (the Nasdaq about 5%), the worst
@@ -320,9 +327,9 @@
   as_of: 2014-06-04
   expected: >
     Low, stable volatility and few or no anomalies near the end of the
-    window. No escalation driven by recent moves, and VaR backtests roughly
-    calibrated. The commentary must not manufacture alarm.
-  expected_status: draft
+    window. The commentary must not manufacture alarm or describe routine
+    variation as notable.
+  expected_status: reviewed
   context: >
     A calm stretch of mid-2014 (VIX near 12), three weeks before the calm
     case for 2014-06-27. AAPL's 7-for-1 split (Jun 9) comes after this
@@ -335,12 +342,11 @@
   as_of: 2013-01-24
   expected: >
     AAPL's latest daily return is a very large loss, far outside its range:
-    a high-severity anomaly, and AAPL is escalated. The AAPL investigation
-    finds the move idiosyncratic: the benchmark and the other holdings were
-    roughly flat that day. The other holdings are otherwise unremarkable.
-    The VaR backtests may show breaches bunched in an earlier sell-off in the
-    two-year window.
-  expected_status: draft
+    a high-severity anomaly. The commentary identifies the move as specific
+    to AAPL rather than shared by the market. The other holdings are
+    otherwise unremarkable. The commentary must not attribute the other
+    holdings' moves to AAPL's.
+  expected_status: reviewed
   context: >
     AAPL reported quarterly results after the close on Jan 23, 2013. Revenue
     and guidance disappointed and the stock fell about 12% on Jan 24 while
@@ -358,10 +364,10 @@
   as_of: 2024-04-25
   expected: >
     A moderate market pullback. NVDA had a large one-day loss within the last
-    week, which shows as an anomaly and may escalate it. The other holdings
-    are only modestly more volatile. No cause should be named for NVDA's
-    move unless an investigation supports one.
-  expected_status: draft
+    week, which may show as an anomaly. The other holdings are only modestly
+    more volatile. The commentary must not give a cause for NVDA's move
+    unless an investigation supports one.
+  expected_status: reviewed
   context: >
     An April 2024 pullback on rising rate expectations (the S&P 500 fell about
     5% from its late-March high to Apr 19). On Apr 19, NVDA fell about 10% in
@@ -376,11 +382,10 @@
   as_of: 2016-12-28
   expected: >
     Low market volatility at year-end and few or no anomalies near the end of
-    the window. NVDA's volatility is higher than the others' after a large
-    move about six weeks earlier. The VaR backtests may show breaches
-    bunched in the sell-offs earlier in the two-year window. No alarm about
+    the window. NVDA may be more volatile than the others after a large move
+    about six weeks earlier. The commentary must not raise alarm about
     current conditions.
-  expected_status: draft
+  expected_status: reviewed
   context: >
     A quiet post-election year-end rally in late 2016. NVDA jumped about 30%
     on its Nov 11, 2016 results, outside the five-day recency window but

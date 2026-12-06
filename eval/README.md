@@ -20,9 +20,57 @@ has run on that case.
    period, not from the scan.
 3. The owner reviews every draft. Each case carries
    `expected_status: draft` until then; reviewed ones become `reviewed`.
+   Done 2026-12-06 by the assistant at the owner's request: see "Review"
+   below.
    **No eval run happens while any case is a draft** (`run_eval.py` will
    refuse to start).
 4. First run.
+
+## Review (2026-12-06)
+
+At the owner's request, the assistant reviewed every draft, rewrote
+`breach_cluster_2026_11` (after the drafter's training data) from public
+news coverage, and set all 18 cases to `reviewed`. The `known_answer`s and
+the scoring rules were the owner's decisions earlier the same day and were
+not changed. No figure, case or date changed; only `expected` texts.
+
+Rules applied to every case alike:
+
+1. **2–4 must-have points.** The judge passes a case only if *every* point
+   in `expected` is in the output, and the writer produces 2–4 sentences per
+   section. A long checklist would fail correct commentary, so each case
+   keeps only what a correct, concise commentary must say, plus its
+   must-nots.
+2. **"May" for anything the public record can't settle**: window-level
+   correlation and diversification moves (two-year statistics barely move
+   in a few days), calm-window backtest calibration (it depends on the
+   earlier estimation windows), and whether a given day crosses a VaR or
+   anomaly threshold when the move is borderline.
+3. **No hypothesis label in `any_escalated` cases.** Hypothesis accuracy is
+   scored separately under the rules below, and a path-(c) investigation
+   may fairly answer `regime_change`; requiring "market-wide" in the judged
+   text would score the same thing twice and penalize an unscored item.
+4. **The three single-stock cases keep their finding** ("specific to NVDA
+   / AAPL rather than shared by the market"), worded without the label, so
+   the Investigator ablation has something to measure.
+
+**What the reviewer had already seen.** The review was meant to use public
+knowledge only, but the reviewing assistant had, earlier in the project,
+seen system output for two of these dates: 2020-03-20 (escalations, the
+NVDA and JPM investigations and a writer draft, from the T3.2, T5.3 and
+T6.1 checks) and 2018-11-16 (the T5.3 smoke-test dry run: NVDA's move and
+its benchmark, peer and volume figures). The edits to those two cases follow
+the four rules above and add no point taken from that output, but the
+reviewer was not blind to them. The dashboard run store (`runs/` at the repo
+root, which holds runs on 2020-03-20) and the dry run's per-case table were
+not opened during the review.
+
+**`breach_cluster_2026_11` sources** (news coverage, figures approximate and
+disagreeing between outlets): heygotrade.com NVDA news for Nov 23 and Nov 25,
+2026; cnbc.com, 2026-11-16, on NVDA and its CEO's resignation; qz.com on
+NVDA's November 2026 slide; chase.com's November 2026 market recap;
+stl.news's weekly update ending Nov 20, 2026. Mixed market-wide and
+stock-specific causes, so it is not a known answer.
 
 ## The portfolio
 

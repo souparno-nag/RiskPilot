@@ -104,13 +104,14 @@ def test_breach_cluster_cases_follow_the_rule(cases):
     assert sorted(p[0] for p in picks) == chosen
 
 
-def test_every_case_is_a_draft_until_reviewed(cases):
+def test_every_case_is_reviewed(cases):
     for c in cases:
         assert c["expected_status"] in ("draft", "reviewed"), c["id"]
         assert c["expected"].strip() and c["context"].strip(), c["id"]
         if c["expected_status"] == "reviewed":
             assert "OWNER TO WRITE" not in c["expected"], c["id"]
-    assert all(c["expected_status"] == "draft" for c in cases)  # until the owner's review
+    # Reviewed 2026-12-06 (eval/README.md "Review"); --live refuses any draft.
+    assert all(c["expected_status"] == "reviewed" for c in cases)
 
 
 _EVENT = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in EVENT_WORDS) + r")\b", re.I)
