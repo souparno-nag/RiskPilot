@@ -392,10 +392,15 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 **Follow-up (2026-12-06): tighten the writer (finding (1)).**
 - [x] Prompt asks for interpretation in 2–4 sentences per section, not a walk through DATA; sentence and figure limits enforced (one retry); tests with the fake LLM
-- [ ] One live comparison call on `claude-cli`, 2020-03-20, against live run 1's draft (user runs it)
+- [x] One live comparison call on `claude-cli`, 2020-03-20, against live run 1's draft (user runs it)
 
 > Built: the "HOW TO WRITE: INTERPRET, DON'T LIST" block in `prompts/commentary.txt`; `commentary.length_problems` with `MAX_SENTENCES` = 4 and `MAX_FIGURES` = 6, counted by the guardrail's readers (`guardrail.split_sentences` / `figures`). An over-long section joins the existing one-retry path. Live run 1 already had 4 sentences everywhere, so the figure budget is what bites: its sections quote 12–23 figures. Tests: `test_interpreted_draft_passes_the_guardrail`, `test_writer_limits_section_length`, `test_figures_and_sentences_read_like_the_guardrail`, all on the fake LLM; 416 pass. `eval/commentary_smoke.py --live` now prints each section's sentences/figures/words beside the previous logged draft for the date. Design §12.2 and §15 updated.
-> Next: the user's live comparison call (command: `LLM_PROVIDER=claude-cli .venv/bin/python eval/commentary_smoke.py --as-of 2020-03-20 --live`). Check the guardrail still passes, every section is within the limits with no retry, and the prose interprets rather than lists. Note any loss of a material finding, since the reviewer (T6.3) treats an omitted material risk as `disagree`.
+> Live comparison (user, 2026-12-06, `claude-cli`, `claude-opus-5-5`, 2020-03-20, same logged NVDA/JPM investigations): one call, no retry, 36.5 s, 8,281 prompt / 3,979 completion tokens. Guardrail PASSED, 33/33 claims verified. Every section is within the limits: 3–4 sentences, 5–6 figures and 35–56 words, against live run 1's 4 sentences, 12–23 figures and 74–155 words. The prose interprets: "VaR has understated losses: 39 breaches against 25.2 expected", "diversification is doing little", "the breaches are not independent, so they have arrived in clusters". NVDA and JPM state their hypotheses and cite one or two evidence figures.
+> Caveats and findings:
+>   (1) Not a clean A/B: live run 1 was the free Nemotron model, so the change mixes the prompt and the model.
+>   (2) The model copies the prompt's example sentences almost word for word: "Excess kurtosis of X means fat tails, so the parametric VaR is the less reliable estimate" appears in AAPL, MSFT and XOM.
+>   (3) No section mentions an anomaly (live run 1 named, for example, MSFT's -15.95% on 2020-03-16), and MSFT's escalation isn't mentioned. These are omissions the reviewer may flag.
+>   (4) The breaches-against-expected line repeats in every holding's section although the summary already says all backtests are miscalibrated.
 
 ### T6.2 Guardrail checks 4–5
 - [x] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)
@@ -468,13 +473,18 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Per-stage progress, not one opaque spinner
 - [x] 180s whole-run budget → metrics-only fallback
 - [x] Local Run on the configured provider; hosted mode (`RISKPILOT_HOSTED=1`) computes metrics live and shows the latest stored run's commentary and investigations, with no LLM call (added 2026-12-06 by the user)
-- [ ] Live timing: how long a typical March 2020 run takes on `claude-cli`, against the 180 s budget (user runs it)
+- [x] Live timing: how long a typical March 2020 run takes on `claude-cli`, against the 180 s budget (user runs it)
+  > User, 2026-12-06, `eval/timed_run.py --live --no-budget`, `claude-opus-5-5`, warm cache, 3 escalations each. Totals: 2020-03-09 89.8 s (0 corrections, passed), 2020-03-16 124.7 s (2 corrections, still FAILED, rendered flagged), 2020-03-20 98.5 s (1 correction, passed). All fit 180 s. The two runs with correction rounds are over the §17.1 targets: P50 60 s for "3 escalations + 1 correction" (measured 98.5 s) and P99 120 s (the 2-correction run took 124.7 s). Stage times are in design §17.1.
 
 **Done when:** deterministic results appear within seconds while investigations continue in the background.
 
 > Built: `graph/stream.py` (background run → events, per-node `timeline`), `adapters/run_store.py` (`runs/*.json`, committed for the hosted demo), `run_deadline`/`budget_exhausted` in state with checks in the writer, reviewer and `investigate` wrapper and a new `after_review` edge, `llm.is_hosted()`, the rebuilt `app/dashboard.py`, and `eval/timed_run.py` (per-stage timing, dry run by default). Tests: `tests/test_run_budget.py` (10, fake clock), `tests/test_run_store.py` (4), `tests/test_dashboard.py` (12, a fake LLM factory in every test so none reaches a provider); 436 pass. Design §7, §9, §13, §15, §17, §17.1 updated.
 > Done-when, checked offline: `test_page_stops_waiting_at_the_budget` holds an investigator call open, and the stream already has the snapshot, backtest and escalations; `test_stream_view_matches_the_final_state` has `compute_risk` finishing before any investigation. Not yet seen on a live run.
-> Next: the user's live timing run (`eval/timed_run.py --live --no-budget` on claude-cli, March 2020 dates; all three of 2020-03-09/16/20 escalate 3 tickers in the dry run), then record the per-stage times here and whether 180 s holds.
+> Done-when, live: in every timed run the deterministic half finished at 0.5 s while the investigations ran to 18–30 s, through the same `graph.stream` events the dashboard draws from. Not yet watched in the browser.
+> Next: a `streamlit run app/dashboard.py` Run on 2020-03-20 (user), to watch the metrics appear while investigations continue. That closes T7.1.
+> Findings from the timed runs, for follow-up (not fixed here):
+>   (1) **Guardrail misreading (check 4).** On 2020-03-16, NVDA's "the benchmark comparison putting SPY volatility at 78.30%" failed as `unsupported_causal` ("cites no figure from NVDA's evidence chain"), although 78.30% is NVDA's own `compare_to_benchmark` result. Likely cause: 78.30% is within the 1% tolerance of NVDA's snapshot `change.vol_20d` (+78.87%), so the number is matched as snapshot data, not evidence. MSFT's identical sentence passed, since MSFT's change is +76.73%. The writer can't fix this, so both correction rounds were wasted on it.
+>   (2) **Correction rounds that can't help.** Also on 2020-03-16, the reviewer's added observation ("This came alongside portfolio volatility of 29.78%…") failed check 4: a sentence starting with a pronoun names no data. `correction_from` leaves the observation out (the writer can't fix the reviewer's text), so the writer is told to return its commentary unchanged, and each round costs about 25 s. A round whose only failures are in the reviewer's observation, or that repeats the last round's failures exactly, could end the run instead.
 
 > The investigation panel is the demo. It makes the agent's reasoning inspectable instead of asking anyone to trust a paragraph.
 

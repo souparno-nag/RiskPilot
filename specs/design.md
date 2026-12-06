@@ -2988,6 +2988,26 @@ and kept in stored runs. `eval/timed_run.py` prints it per date, with
 per-stage LLM usage and whether the run fit the budget (`--no-budget`
 measures past it).
 
+**Measured (2026-12-06, `claude-cli`, `claude-opus-5-5`, warm cache, March
+2020, 3 escalations per run, no budget):**
+
+| Stage | Time |
+|---|---|
+| Deterministic half (fetch from cache → `select_escalations`) | 0.5 s |
+| Investigations (3 in parallel, 2–3 tool calls each; about 5–7 s per investigator turn) | 17–30 s |
+| Writer, first draft | 34–37 s |
+| Reviewer | 16–25 s |
+| Each correction round (writer 9–13 s + reviewer 14–15 s) | 23–28 s |
+| **Whole run**: 0 / 1 / 2 correction rounds | **89.8 / 98.5 / 124.7 s** |
+
+All three fit the 180 s budget, but the correction paths miss the targets
+above: 98.5 s against P50 60 s with one correction, and 124.7 s against P99
+120 s with two. A rough worst case is about 158 s, plus a cold market-data
+fetch: every investigation at the 6-turn cap (~40 s), the writer, the
+reviewer, and two correction rounds. That leaves about 20 s of headroom.
+Past it, the budget cuts the correction round and the last checked text
+renders flagged.
+
 ## 18. Build order
 
 Follows the requirements milestones, with the dependency each step unblocks:
