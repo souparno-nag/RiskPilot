@@ -37,8 +37,9 @@ user: 10/10 caught, 9/10 fixed, 0/2 false alarms) and T6.4 (self-correction
 cycle, tested with a fake writer and guardrail) are done, so Phase 6 is
 complete. T4.4 (LLM provider per use, added 2026-12-06) is done,
 confirmed by the user's real `claude-cli` smoke call. In Phase 7, T7.1
-(dashboard) is built and tested offline and waits on the user's live
-timing run. T7.2 (eval) has its README, 18 cases, validation test and
+(dashboard) is done (browser run confirmed by the user), so with T7.2
+Phase 7 is complete. Next is Phase 8 (docs); a v2 eval run of the
+post-eval writer fix is deferred until after Phase 8, by the user's choice. T7.2 (eval) has its README, 18 cases, validation test and
 harness (`eval/run_eval.py`, dry run by default; protocol pre-registered
 in `eval/README.md`). The cases were reviewed (by the assistant, at the
 user's request) and the live run `20261206T092808Z` is done and reported

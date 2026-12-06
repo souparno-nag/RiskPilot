@@ -482,7 +482,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > - **Per-asset table:** now full width, so its last columns aren't clipped beside the heatmap.
 > - **Timing:** the stored timeline shows the deterministic stages done by 0.6 s and the first investigation at 15 s.
 >
-> The done-when needs the user's confirmation that the metrics appeared on the page while investigations were still running.
+> **Done-when confirmed by the user (2026-12-06):** in the browser run, the metric cards and tables appeared while investigations were still running.
 
 **Done when:** deterministic results appear within seconds while investigations continue in the background.
 
