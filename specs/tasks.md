@@ -479,10 +479,13 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > The investigation panel is the demo. It makes the agent's reasoning inspectable instead of asking anyone to trust a paragraph.
 
 ### T7.2 Eval harness
-- [~] `eval/README.md` — case selection methodology, written **before** cases
-- [ ] `eval/cases.yaml` — ~18 cases: 5 high-vol, 4 calm, 4 breach-cluster, **5 random via `random.Random(42)`**
-- [ ] Each case sets `weights` + `as_of` and passes the same load-time validation as a live config — no benchmark as a holding, every holding in `peer_map`. Test: `test_eval_cases_pass_config_validation`
-- [ ] Expected summaries written **before first run**
+- [x] `eval/README.md` — case selection methodology, written **before** cases
+  > Committed alone (9f89f06) before `cases.yaml` existed. After drafting, only the known-answer table grew (3 proposed); no selection rule changed.
+- [x] `eval/cases.yaml` — ~18 cases: 5 high-vol, 4 calm, 4 breach-cluster, **5 random via `random.Random(42)`**
+  > Breach-cluster picks from `eval/select_breach_clusters.py` (deterministic, cached prices, no LLM). 8 known-answer cases: the 5 high-vol (incl. March 2020 market-wide, NVDA 2018-11-16 idiosyncratic) plus 3 proposed while drafting.
+- [x] Each case sets `weights` + `as_of` and passes the same load-time validation as a live config — no benchmark as a holding, every holding in `peer_map`. Test: `test_eval_cases_pass_config_validation`
+- [~] Expected summaries written **before first run**
+  > Blocked: all 18 are drafted from public knowledge of each period, never from system output, and marked `expected_status: draft`. Waiting on the owner's review (and the owner writes `breach_cluster_2026_11`, which is after the drafter's knowledge). No eval run until every case is `reviewed`.
 - [ ] `eval/run_eval.py` — judge 3× per case, binary rubric
 - [ ] Hand-score ≥5 cases blind; report judge-human agreement
 - [ ] Report inter-run variance

@@ -2571,6 +2571,35 @@ which fails three of the four checks. It held the benchmark, SPY had no
 `peer_map` entry, and there were no weights to sum. `compare_to_benchmark`
 would also have compared SPY against itself.
 
+**As built (T7.2, cases drafted 2026-12-06).** The rule is `eval/README.md`,
+written and committed before any case. Every case holds the house portfolio
+(`config/portfolio.yaml` weights, `lookback_days: 504`), so only the date
+varies. Strata:
+- `high_vol`: 2018-02-08, NVDA 2018-11-16, 2020-03-20, NVDA 2023-05-25,
+  2025-04-04. Oct 2022 from the table above was dropped for the second
+  single-stock case, to balance the known answers.
+- `calm`: 2014-06-27, 2017-11-03, 2019-12-27, 2023-12-15.
+- `breach_cluster`: chosen by `eval/select_breach_clusters.py`. A day's
+  score is the most breaches any holding had in the last 20 trading days
+  (out-of-sample 95% VaR over the cached history). Days within 126 business
+  days of a chosen case are excluded; picks are greedy and 126 days apart.
+  Result: 2015-09-01, 2022-05-12, 2024-08-07, 2026-11-24.
+- `random`: `random.Random(42).sample` over `pd.bdate_range("2012-09-04",
+  "2026-11-30")`, giving 2022-09-19, 2014-06-04, 2013-01-24, 2024-04-25,
+  2016-12-28.
+
+Each case adds `expected` (what a correct commentary contains, in the data's
+terms: no figures and no outside events, which the guardrail forbids the
+commentary to name), `context` (the real-world cause; the judge never sees
+it), `expected_status` (`draft` until the owner reviews; no eval run with a
+draft) and, where the cause is public, `known_answer` (tickers or
+`any_escalated`, hypothesis, basis). There are 8 known answers: the 5
+`high_vol` cases, plus 2015-09-01, 2022-09-19 (market-wide) and AAPL
+2013-01-24 (idiosyncratic), proposed while drafting. `regime_change` on a
+market-wide day scores 0. A known ticker that wasn't escalated is reported
+apart, not scored. 2026-11-24 is after the drafter's knowledge, so its
+`expected` is left for the owner to write from public sources.
+
 ### 14.2 Judge protocol and reliability
 
 Binary rubric, as in the paper: 1 if the output contains the expected
@@ -2737,7 +2766,7 @@ flattering one.
 | `test_benchmark_must_resolve` | A benchmark the probe can't fetch fails at load |
 | `test_broken_config_reports_every_error` | Weights = 0.90 plus MSFT missing from `peer_map` raises one error naming both, without probing the network |
 | `test_peer_that_is_holding_stays_portfolio_tier` | With the example config, AAPL and MSFT are portfolio-tier only, context tier excludes them, and `universe` has no duplicates |
-| `test_eval_cases_pass_config_validation` | Every case in `eval/cases.yaml`, merged with `thresholds.yaml`, passes all load-time validations |
+| `test_eval_cases_pass_config_validation` | Every case in `eval/cases.yaml`, merged with `thresholds.yaml`, passes all load-time validations; a benchmark-holding case fails. `tests/test_eval_cases.py` also checks the strata sizes, the seed-42 draw, the breach-cluster rule on cached prices, draft markers, and that no `expected` text names an outside event or quotes a figure |
 
 The five highest-value tests: `test_backtest_no_lookahead` (the most common and
 most embarrassing backtesting bug), `test_guardrail_catches_misattribution`

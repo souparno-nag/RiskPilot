@@ -138,18 +138,25 @@ The test recomputes the draw and checks it against `cases.yaml`.
 
 ## Known-answer cases (hypothesis accuracy)
 
-For five cases the cause of the move is publicly known, so the
-investigator's hypothesis can be scored right or wrong. Each such case has a
-`known_answer` with the tickers it applies to, the hypothesis, and the basis
-(the public facts).
+Any case whose move has a publicly known cause gets a `known_answer`: the
+tickers it applies to, the hypothesis, and the basis (the public facts). The
+investigator's hypothesis can then be scored right or wrong. The five
+`high_vol` cases were chosen for this. Drafting the other strata turned up
+three more, added on 2026-12-06 after the cases were drawn. Only the
+scoring scope changed, never which cases are in the set.
 
-| Case | Tickers | Known hypothesis |
-|---|---|---|
-| 2018-02-08 | any escalated holding | `market_wide` |
-| 2018-11-16 | NVDA | `idiosyncratic` |
-| 2020-03-20 | any escalated holding | `market_wide` |
-| 2023-05-25 | NVDA | `idiosyncratic` |
-| 2025-04-04 | any escalated holding | `market_wide` |
+| Case | Tickers | Known hypothesis | How it got one |
+|---|---|---|---|
+| 2018-02-08 | any escalated holding | `market_wide` | chosen |
+| 2018-11-16 | NVDA | `idiosyncratic` | chosen |
+| 2020-03-20 | any escalated holding | `market_wide` | chosen |
+| 2023-05-25 | NVDA | `idiosyncratic` | chosen |
+| 2025-04-04 | any escalated holding | `market_wide` | chosen |
+| 2015-09-01 | any escalated holding | `market_wide` | breach-cluster pick; proposed |
+| 2022-09-19 | any escalated holding | `market_wide` | random draw; proposed |
+| 2013-01-24 | AAPL | `idiosyncratic` | random draw; proposed |
+
+"Proposed" known answers need the owner's confirmation, like every draft.
 
 Scoring: every known-answer ticker that was investigated scores 1 when its
 hypothesis equals the known one, else 0. `regime_change` on a market-wide
