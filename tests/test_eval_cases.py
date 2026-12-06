@@ -130,6 +130,7 @@ def test_known_answers(cases):
     assert len(known) == 8
     for cid, k in known.items():
         assert k["hypothesis"] in HYPOTHESES and k["basis"].strip(), cid
+        assert "owner to confirm" not in k["basis"], cid  # all accepted (2026-12-06)
         assert k["tickers"] == "any_escalated" or set(k["tickers"]) <= {"AAPL", "MSFT", "NVDA", "JPM", "XOM"}, cid
     assert known["high_vol_2020_03_covid_crash"]["hypothesis"] == "market_wide"
     assert known["high_vol_2018_11_nvda_gap"] == {

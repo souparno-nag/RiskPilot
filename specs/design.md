@@ -2595,10 +2595,22 @@ it), `expected_status` (`draft` until the owner reviews; no eval run with a
 draft) and, where the cause is public, `known_answer` (tickers or
 `any_escalated`, hypothesis, basis). There are 8 known answers: the 5
 `high_vol` cases, plus 2015-09-01, 2022-09-19 (market-wide) and AAPL
-2013-01-24 (idiosyncratic), proposed while drafting. `regime_change` on a
-market-wide day scores 0. A known ticker that wasn't escalated is reported
-apart, not scored. 2026-11-24 is after the drafter's knowledge, so its
-`expected` is left for the owner to write from public sources.
+2013-01-24 (idiosyncratic), proposed while drafting and accepted by the
+owner. 2026-11-24 is after the drafter's knowledge; the owner writes its
+`expected`.
+
+*Hypothesis-accuracy scoring* is pre-registered in `eval/README.md`
+("Scoring rules"), set by the owner on 2026-12-06 before any run:
+- Only known items escalated by path (a) `anomaly_high` or (b)
+  `iforest_extreme` are scored. Path (c) `backtest_failure` items and missed
+  escalations are reported separately, outside every accuracy figure.
+- Each scored item is correct, wrong or inconclusive. A failed
+  investigation is inconclusive, with its `terminated_by` reported.
+  `regime_change` on a market-wide day is wrong.
+- The headline is the strict `correct / scored`, with all three counts.
+  Market-wide and idiosyncratic items are also reported separately.
+- An optional, secondary lenient count gives 0.5 for `regime_change` on a
+  market-wide item. It is never the headline.
 
 ### 14.2 Judge protocol and reliability
 
@@ -2643,7 +2655,8 @@ eval/results_<timestamp>.json
 │    │                            inconclusive: .28}
 │    ├─ mean_iterations: 4.2
 │    ├─ terminated_by_cap_rate: 0.17
-│    └─ hypothesis_accuracy_known_cases: 6/8
+│    └─ hypothesis_accuracy_known_cases: 6/8   # strict; + counts, by-answer
+│                                              # split, lenient (eval/README.md)
 └─ ablation_investigator_off: 11/18 (vs 14/18 on)
 ```
 

@@ -1,10 +1,11 @@
 # RiskPilot eval cases (tasks T7.2, design §14.1). The rule is eval/README.md.
 #
 # ============================================================================
-# DRAFT, NOT YET REVIEWED. Every `expected` and `known_answer` below was
-# drafted on 2026-12-06 from what is publicly known about each period, never
-# from system output. The owner reviews each case and sets
-# `expected_status: reviewed` before ANY eval run.
+# DRAFT, NOT YET REVIEWED. Every `expected` below was drafted on 2026-12-06
+# from what is publicly known about each period, never from system output.
+# The owner reviews each case and sets `expected_status: reviewed` before
+# ANY eval run. The 8 `known_answer`s were accepted by the owner on
+# 2026-12-06; how they are scored is pre-registered in eval/README.md.
 # ============================================================================
 #
 # Fields:
@@ -20,7 +21,8 @@
 #                            the basis of a known answer. The judge never
 #                            sees it
 #   known_answer (optional)  tickers (a list, or any_escalated), hypothesis,
-#                            basis: scores hypothesis accuracy (README)
+#                            basis: scores hypothesis accuracy, only on
+#                            path (a)/(b) escalations (README "Scoring rules")
 #
 # Every case holds the house portfolio (config/portfolio.yaml): only the
 # date changes.
@@ -234,7 +236,7 @@
   known_answer:
     tickers: any_escalated
     hypothesis: market_wide
-    basis: A global, index-wide sell-off with no stock-specific cause among these holdings. Proposed while drafting; owner to confirm.
+    basis: A global, index-wide sell-off with no stock-specific cause among these holdings. Proposed while drafting; accepted by the owner 2026-12-06.
 
 - id: breach_cluster_2022_05
   stratum: breach_cluster
@@ -309,7 +311,7 @@
   known_answer:
     tickers: any_escalated
     hypothesis: market_wide
-    basis: The Sep 13 inflation-print sell-off hit the whole index on one day. Proposed while drafting; owner to confirm.
+    basis: The Sep 13 inflation-print sell-off hit the whole index on one day. Proposed while drafting; accepted by the owner 2026-12-06.
 
 - id: random_seed42_02
   stratum: random
@@ -347,7 +349,7 @@
   known_answer:
     tickers: [AAPL]
     hypothesis: idiosyncratic
-    basis: A company-specific earnings move on a flat market day. Proposed while drafting (the random draw landed on it); owner to confirm.
+    basis: A company-specific earnings move on a flat market day. Proposed while drafting (the random draw landed on it); accepted by the owner 2026-12-06.
 
 - id: random_seed42_04
   stratum: random

@@ -142,8 +142,9 @@ Any case whose move has a publicly known cause gets a `known_answer`: the
 tickers it applies to, the hypothesis, and the basis (the public facts). The
 investigator's hypothesis can then be scored right or wrong. The five
 `high_vol` cases were chosen for this. Drafting the other strata turned up
-three more, added on 2026-12-06 after the cases were drawn. Only the
-scoring scope changed, never which cases are in the set.
+three more, added on 2026-12-06 after the cases were drawn and accepted by
+the owner the same day. Only the scoring scope changed, never which cases
+are in the set.
 
 | Case | Tickers | Known hypothesis | How it got one |
 |---|---|---|---|
@@ -152,20 +153,67 @@ scoring scope changed, never which cases are in the set.
 | 2020-03-20 | any escalated holding | `market_wide` | chosen |
 | 2023-05-25 | NVDA | `idiosyncratic` | chosen |
 | 2025-04-04 | any escalated holding | `market_wide` | chosen |
-| 2015-09-01 | any escalated holding | `market_wide` | breach-cluster pick; proposed |
-| 2022-09-19 | any escalated holding | `market_wide` | random draw; proposed |
-| 2013-01-24 | AAPL | `idiosyncratic` | random draw; proposed |
+| 2015-09-01 | any escalated holding | `market_wide` | breach-cluster pick; accepted |
+| 2022-09-19 | any escalated holding | `market_wide` | random draw; accepted |
+| 2013-01-24 | AAPL | `idiosyncratic` | random draw; accepted |
 
-"Proposed" known answers need the owner's confirmation, like every draft.
+### Scoring rules (pre-registered 2026-12-06, before any eval run)
 
-Scoring: every known-answer ticker that was investigated scores 1 when its
-hypothesis equals the known one, else 0. `regime_change` on a market-wide
-day scores 0. The shock was market-wide, and calling it a regime change
-describes how long it lasted, not where it came from. T5.3 found the line
-blurred in March 2020; this rule is for the owner to confirm. A known-answer
-ticker that was **not escalated** is not scored for accuracy. It is reported
-separately ("known case not escalated"), since a missed escalation is a
-different failure from a wrong hypothesis.
+These rules were set by the owner before the first run and do not change
+after it. A rule found wanting after a run is reported as such, with the
+original score kept as the headline.
+
+**The unit** is one known-answer ticker in one case: a *known item*. For a
+case with explicit tickers (NVDA, AAPL), those tickers are its items. For
+an `any_escalated` case, the items are the holdings escalated in that run.
+
+**Which items are scored.** Each known item falls into exactly one bucket,
+by how the run escalated it (design §11.3):
+
+| Bucket | Condition | Scored? |
+|---|---|---|
+| Scored | Escalated by path (a) `anomaly_high` or path (b) `iforest_extreme`, and investigated | yes |
+| Path (c) | Escalated by path (c) `backtest_failure` | no: reported separately |
+| Not escalated | A listed ticker the run didn't escalate (or an `any_escalated` case that escalated nothing) | no: reported separately as a missed escalation |
+
+Path (c) escalates on the backtest window's failure, not on the recent move
+the known answer is about. Its investigation answers a different question,
+so scoring it against the move's cause would be unfair either way. Path-(c)
+items are listed with their hypothesis and outcome, outside every accuracy
+figure. A missed escalation is a different failure from a wrong hypothesis,
+so it is counted as one, not as a wrong answer. (Confirmed by the owner.)
+
+**Outcome of a scored item**, one of three:
+
+- **correct**: the hypothesis equals the known one;
+- **inconclusive**: the hypothesis is `inconclusive`. That includes an
+  investigation that failed outright, which is recorded as `inconclusive`
+  with `terminated_by: error`; `terminated_by` is reported beside each item;
+- **wrong**: any other hypothesis. `regime_change` on a market-wide day is
+  **wrong** in the strict count (confirmed by the owner): the shock was
+  market-wide, and calling it a regime change describes how long it lasted,
+  not where it came from.
+
+**Reported figures:**
+
+1. **Headline, strict:** `correct / scored`, with all three counts beside it,
+   for example `5/8 correct · 2 wrong · 1 inconclusive`. Inconclusive is
+   not correct, but it is shown apart from wrong. An agent that says "I
+   don't know" is a different failure from one that confidently says the
+   wrong thing.
+2. **By known answer:** the same strict figure and three counts for
+   market-wide items and for idiosyncratic items, separately. An agent that
+   always answers market-wide would score well on the first and badly on
+   the second, and only the split shows it.
+3. **Lenient, optional and secondary:** as the strict count, but a
+   `regime_change` on a market-wide item scores 0.5, since it is partly
+   right (the move was broad; the label describes its persistence). That
+   is `(correct + 0.5 × regime_change on market-wide items) / scored`. No
+   other partial credit exists, and none for idiosyncratic items. It is
+   reported only beside the strict figure, never as the headline.
+4. **Unscored items:** every path-(c) item and every missed escalation, with
+   the case, ticker, escalation path (if any), hypothesis and
+   `terminated_by`.
 
 ## What an expected summary is
 
