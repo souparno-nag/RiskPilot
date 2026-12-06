@@ -324,6 +324,10 @@ class LLMClient:
     log_path: Path | None = None
     hosted: bool = False  # True refuses claude-cli (RISKPILOT_HOSTED)
     role: str = "pipeline"
+    # Extra request-body fields for HTTP providers, e.g. the eval judge's
+    # {"reasoning_effort": "low", "max_completion_tokens": 1200} on Groq.
+    # claude-cli ignores them.
+    extra_body: dict = field(default_factory=dict)
     post: Callable[..., Any] = requests.post  # tests pass a fake: no network
     run: Callable[..., Any] = _run_subprocess  # claude-cli; tests pass a fake
     claude_bin: str = CLAUDE_BIN
@@ -461,6 +465,7 @@ class LLMClient:
             "messages": messages,
             "temperature": self.temperature,
             "response_format": {"type": "json_object"},
+            **self.extra_body,
         }
         timeout = self.timeout if self.timeout is not None else REQUEST_TIMEOUT_SECONDS
 

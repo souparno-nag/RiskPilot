@@ -1,0 +1,14 @@
+You are grading a portfolio risk commentary against an expected summary that was written before the commentary existed.
+
+EXPECTED (what a correct commentary contains):
+{expected}
+
+OUTPUT (the commentary under test, section by section):
+{output}
+
+RUBRIC (binary). Score 1 only if both hold:
+1. Every point in EXPECTED is present in OUTPUT, stated or clearly implied in OUTPUT's own words. Exact figures are not required: directions and relative sizes ("sharp rise", "low and stable") are what count. A point phrased with "may", "if" or "can" is optional: its absence does not fail, but OUTPUT contradicting it does.
+2. Nothing in OUTPUT contradicts EXPECTED, including anything EXPECTED says must not appear.
+Otherwise score 0. Grade only against EXPECTED: do not use outside knowledge of the period, and do not reward style or length.
+
+Return JSON only: {"score": 0 or 1, "reason": "<one sentence naming the deciding point>"}

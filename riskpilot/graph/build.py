@@ -79,6 +79,7 @@ def build_graph(
     review_log: nodes.ReviewLogger | None = None,
     clock: Callable[[], float] = time.monotonic,
     progress: nodes.Progress | None = None,
+    investigate: bool = True,
 ):
     """The compiled main graph for ``cfg``.
 
@@ -91,7 +92,9 @@ def build_graph(
     every review (`ReviewLog`, ``eval/reviewer_log.jsonl``). ``clock``
     reads ``run_deadline`` and the investigation deadlines (it must be the
     clock that set them); ``progress`` gets the LLM stages' live events
-    (`nodes.Progress`).
+    (`nodes.Progress`). ``investigate=False`` is the eval's ablation
+    (§14.3): escalations are still selected and reach the writer as
+    ESCALATED, but no investigator runs.
     Raises ``ValueError`` here, before any fetch, if the VaR levels or vol
     windows in config don't match the `AssetRisk` fields.
     """
@@ -107,7 +110,7 @@ def build_graph(
     g.add_node("iforest", partial(nodes.iforest, cfg=cfg))
     g.add_node("merge_anomalies", nodes.merge_anomalies)
     g.add_node("select_escalations", partial(nodes.select_escalations, cfg=cfg))
-    if llm is not None:
+    if llm is not None and investigate:
         investigator = build_investigator(cfg, llm, clock=clock)
         g.add_node(
             "investigate",
@@ -120,6 +123,7 @@ def build_graph(
                 progress=progress,
             ),
         )
+    if llm is not None:
         g.add_node(
             "write_commentary",
             partial(nodes.write_commentary, cfg=cfg, llm=llm, clock=clock, progress=progress),
@@ -146,10 +150,13 @@ def build_graph(
     if llm is None:
         g.add_conditional_edges("select_escalations", _end, [END])
     else:
-        router = partial(escalation_router, cfg=cfg)
-        g.add_conditional_edges("select_escalations", router, ["investigate", "write_commentary"])
-        # Every Send branch finishes in the same step, so the writer runs once, after all of them.
-        g.add_edge("investigate", "write_commentary")
+        if not investigate:  # ablation: escalated tickers go to the writer uninvestigated
+            g.add_edge("select_escalations", "write_commentary")
+        else:
+            router = partial(escalation_router, cfg=cfg)
+            g.add_conditional_edges("select_escalations", router, ["investigate", "write_commentary"])
+            # Every Send branch finishes in the same step, so the writer runs once, after all of them.
+            g.add_edge("investigate", "write_commentary")
         g.add_conditional_edges(
             "write_commentary", nodes.after_writer, {"review_commentary": "review_commentary", "end": END}
         )
@@ -202,13 +209,20 @@ def run(
     review_log: nodes.ReviewLogger | None = None,
     budget: float | None = None,
     clock: Callable[[], float] = time.monotonic,
+    investigate: bool = True,
 ) -> RiskPilotState:
     """Build the graph and invoke it once; returns the final state.
 
     ``budget`` seconds (normally `budget_seconds`) sets ``run_deadline`` from
     now; None runs without one."""
     graph = build_graph(
-        cfg, fetch=fetch, llm=llm, investigation_log=investigation_log, review_log=review_log, clock=clock
+        cfg,
+        fetch=fetch,
+        llm=llm,
+        investigation_log=investigation_log,
+        review_log=review_log,
+        clock=clock,
+        investigate=investigate,
     )
     deadline = None if budget is None else clock() + budget
     return graph.invoke(initial_state(cfg, as_of, run_deadline=deadline))

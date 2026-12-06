@@ -3,6 +3,7 @@
 data/cache/
 __pycache__/
 eval/results_*.json
+eval/runs/
 *.jsonl
 
 # Byte-compiled / optimized / DLL files

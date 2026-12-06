@@ -105,10 +105,12 @@ deterministic and makes no LLM call.
    the next highest that is at least 126 business days from every pick so
    far, until there are 4.
 
-The scan reads the cached prices, which start 2014-05-27, so the breach
-series starts in mid-2015. Clusters before that can't be chosen. That is a
-limit of the scan, not of the rule. The script prints its candidates, so
-the choice can be rerun and checked.
+The scan reads the cached prices from 2014-05-27, where the cache started
+when the cases were chosen, so the breach series starts in mid-2015.
+Clusters before that can't be chosen. That is a limit of the scan, not of
+the rule. The start is pinned in the script: an eval run on an older case
+extends the cache backwards, and the scan must still give the same picks.
+The script prints its candidates, so the choice can be rerun and checked.
 
 ### `random` (5, drawn)
 

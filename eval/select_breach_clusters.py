@@ -37,6 +37,10 @@ CASES = ROOT / "eval" / "cases.yaml"
 HAND_PICKED = ("high_vol", "calm")
 CLUSTER_DAYS = 20  # check_breach_clustering's breaches_last_20d
 END = dt.date(2026, 11, 30)
+# The cached history when the cases were chosen (eval/README.md). Pinned: an
+# eval run for an older case extends the cache backwards, and the rule must
+# give the same picks afterwards.
+DATA_START = dt.date(2014, 5, 27)
 
 
 def hand_picked_dates(path: Path = CASES) -> list[dt.date]:
@@ -54,6 +58,7 @@ def cluster_scores(tickers, window: int, confidence: float = 0.95) -> pd.DataFra
         if entry is None:
             raise SystemExit(f"no cached prices for {t} in {DEFAULT_CACHE_DIR}")
         prices = entry.data["adj_close"].astype("float64")
+        prices = prices[prices.index >= pd.Timestamp(DATA_START)]
         returns = np.log(prices).diff().dropna()
         var = rolling_var(returns, window=window, confidence=confidence)
         hit = breaches(returns, var).astype(int)

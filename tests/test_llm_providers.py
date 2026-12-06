@@ -422,3 +422,14 @@ def test_subprocess_guard_catches_the_default_runner(no_network):
 
 def test_openrouter_url_unchanged():
     assert OPENROUTER_URL == "https://openrouter.ai/api/v1/chat/completions"
+
+
+def test_extra_body_reaches_the_http_request():
+    """The eval judge bounds Groq's reasoning tokens through extra request fields."""
+    post = FakePost(ok('{"score": 1}'))
+    extra = {"reasoning_effort": "low", "max_completion_tokens": 1200}
+    c = LLMClient(model="judge-model", api_key="gsk", provider="groq", post=post, log_path=None, extra_body=extra)
+    assert c.call("x", stage="judge").parsed == {"score": 1}
+    body = post.calls[0]["json"]
+    assert body["reasoning_effort"] == "low" and body["max_completion_tokens"] == 1200
+    assert body["model"] == "judge-model" and body["response_format"] == {"type": "json_object"}
