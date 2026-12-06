@@ -148,8 +148,13 @@ def planted_catch_rate(review_lines: Iterable[Mapping]) -> dict | None:
             latest[r["case"]] = r
     if not latest:
         return None
-    plants = {k: r for k, r in latest.items() if not k.startswith("clean")}
-    clean = {k: r for k, r in latest.items() if k.startswith("clean")}
+    # A control (a clean draft) is a line the harness scored with
+    # `false_alarm`; eval/planted_errors.py names them control_1, control_2...
+    def is_control(k: str, r: Mapping) -> bool:
+        return "false_alarm" in r or k.startswith(("control", "clean"))
+
+    plants = {k: r for k, r in latest.items() if not is_control(k, r)}
+    clean = {k: r for k, r in latest.items() if is_control(k, r)}
     caught = sum(bool(r.get("caught")) for r in plants.values())
     fixed = sum(bool(r.get("fixed")) for r in plants.values())
     false_alarms = sum(bool(r.get("false_alarm")) for r in clean.values())

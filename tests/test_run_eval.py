@@ -466,6 +466,21 @@ def test_planted_catch_rate_reads_the_t63_lines():
     assert (r["caught"], r["fixed"], r["false_alarms"]) == ("1/1", "1/1", "0/1")
 
 
+def test_planted_catch_rate_counts_controls_by_the_harness_names():
+    """eval/planted_errors.py names its clean drafts control_N. They must count
+    as controls (false alarms), never as plants: T6.3's runs read 10/10
+    caught, 9/10 fixed, 0/2 false alarms, not 10/12 and 0/0."""
+    lines = [
+        {"source": "planted", "case": "fabricated_number", "verdict": "disagree", "caught": True, "fixed": True, "model": "m"},
+        {"source": "planted", "case": "omitted_finding", "verdict": "commit", "caught": True, "fixed": False, "model": "m"},
+        {"source": "planted", "case": "control_1", "verdict": "affirm", "caught": None, "fixed": None, "false_alarm": False, "model": "m"},
+        {"source": "planted", "case": "control_2", "verdict": "disagree", "caught": None, "fixed": None, "false_alarm": True, "model": "m"},
+        {"source": "planted", "case": "control_3", "verdict": None, "false_alarm": False, "model": "m"},  # failed call: unreviewed
+    ]  # fmt: skip
+    r = em.planted_catch_rate(lines)
+    assert (r["caught"], r["fixed"], r["false_alarms"]) == ("2/2", "1/2", "1/2")
+
+
 def test_ablation_graph_skips_only_the_investigator(tmp_path):
     """investigate=False: escalations still reach the writer (as ESCALATED, none
     INVESTIGATED), and the reviewer, guardrail and correction cycle still run."""
