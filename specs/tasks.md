@@ -459,15 +459,22 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 ## ⇄ T7.1 and T7.2 are independent
 
 ### T7.1 Dashboard build-out
-- [~] Metric cards, per-asset table, correlation heatmap
-- [ ] Backtest panel: breach count vs expected **first**, p-value with low-power caveat second, three-state badge
-- [ ] **Investigation panel** — hypothesis badge, confidence, `n_iterations`, `terminated_by`, expandable ordered evidence chain
-- [ ] Commentary with guardrail + reviewer badges, retry count
-- [ ] **Streaming**: render metrics (~2s) and backtest (~3s) before LLM stages finish
-- [ ] Per-stage progress, not one opaque spinner
-- [ ] 180s whole-run budget → metrics-only fallback
+- [x] Metric cards, per-asset table, correlation heatmap
+- [x] Backtest panel: breach count vs expected **first**, p-value with low-power caveat second, three-state badge
+  > The breach chart marks breach days on the daily returns; the VaR line itself is not drawn (the rolling VaR series isn't in state; design §13).
+- [x] **Investigation panel** — hypothesis badge, confidence, `n_iterations`, `terminated_by`, expandable ordered evidence chain
+- [x] Commentary with guardrail + reviewer badges, retry count
+- [x] **Streaming**: render metrics (~2s) and backtest (~3s) before LLM stages finish
+- [x] Per-stage progress, not one opaque spinner
+- [x] 180s whole-run budget → metrics-only fallback
+- [x] Local Run on the configured provider; hosted mode (`RISKPILOT_HOSTED=1`) computes metrics live and shows the latest stored run's commentary and investigations, with no LLM call (added 2026-12-06 by the user)
+- [ ] Live timing: how long a typical March 2020 run takes on `claude-cli`, against the 180 s budget (user runs it)
 
 **Done when:** deterministic results appear within seconds while investigations continue in the background.
+
+> Built: `graph/stream.py` (background run → events, per-node `timeline`), `adapters/run_store.py` (`runs/*.json`, committed for the hosted demo), `run_deadline`/`budget_exhausted` in state with checks in the writer, reviewer and `investigate` wrapper and a new `after_review` edge, `llm.is_hosted()`, the rebuilt `app/dashboard.py`, and `eval/timed_run.py` (per-stage timing, dry run by default). Tests: `tests/test_run_budget.py` (10, fake clock), `tests/test_run_store.py` (4), `tests/test_dashboard.py` (12, a fake LLM factory in every test so none reaches a provider); 436 pass. Design §7, §9, §13, §15, §17, §17.1 updated.
+> Done-when, checked offline: `test_page_stops_waiting_at_the_budget` holds an investigator call open, and the stream already has the snapshot, backtest and escalations; `test_stream_view_matches_the_final_state` has `compute_risk` finishing before any investigation. Not yet seen on a live run.
+> Next: the user's live timing run (`eval/timed_run.py --live --no-budget` on claude-cli, March 2020 dates; all three of 2020-03-09/16/20 escalate 3 tickers in the dry run), then record the per-stage times here and whether 180 s holds.
 
 > The investigation panel is the demo. It makes the agent's reasoning inspectable instead of asking anyone to trust a paragraph.
 

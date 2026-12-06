@@ -36,8 +36,9 @@ user) is done too. T6.3 (reviewer; planted-error harness run live by the
 user: 10/10 caught, 9/10 fixed, 0/2 false alarms) and T6.4 (self-correction
 cycle, tested with a fake writer and guardrail) are done, so Phase 6 is
 complete. T4.4 (LLM provider per use, added 2026-12-06) is done,
-confirmed by the user's real `claude-cli` smoke call. Next is
-Phase 7 (T7.1 dashboard, T7.2 eval; independent). The free OpenRouter model
+confirmed by the user's real `claude-cli` smoke call. In Phase 7, T7.1
+(dashboard) is built and tested offline and waits on the user's live
+timing run; T7.2 (eval) is next. The free OpenRouter model
 has a daily request limit (HTTP 429 "free-models-per-day"); plan live runs
 around it, or run them on `claude-cli`. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
@@ -106,14 +107,24 @@ What's in place and expected by later tasks:
   flagged. Pass `review_log=ReviewLog()` in real runs. In tests, fake the
   guardrail by patching `riskpilot.core.guardrail.verify_commentary` (see
   `tests/test_correction.py`).
-  With `llm=None` (the dashboard and headless
-  run, for now) the graph ends after `select_escalations`. The merge node writes `merged_anomalies`
+  With `llm=None` (the headless run, and the hosted dashboard)
+  the graph ends after `select_escalations`. The merge node writes `merged_anomalies`
   (the `anomalies` reducer stays raw). Headless:
   `python -m riskpilot.graph.build [--as-of DATE]`. In tests, pass a fake
   `fetch` (see `tests/test_build.py`).
-- **Dashboard:** `app/dashboard.py` invokes the graph on Run (with a
-  Streamlit-cached fetch) and renders the snapshot. Tests use Streamlit's `AppTest`
-  offline (`tests/test_dashboard.py`).
+- **Dashboard (T7.1):** `app/dashboard.py` runs the graph in the background
+  on Run (`graph.stream.start_run`, Streamlit-cached fetch), draws sections
+  as they arrive with per-stage progress, then reruns to draw every panel
+  from `st.session_state`. Local: the `.env` provider, under the whole-run
+  budget (`build.budget_seconds(cfg)` → `run_deadline` in state; no LLM stage
+  starts past it, `budget_exhausted` says where it ran out). A run with
+  checked commentary is saved to `runs/` (`adapters.run_store`; committed,
+  since the hosted deploy reads it). Hosted (`llm.is_hosted()`): no LLM
+  client at all; live metrics plus the latest stored run, named with its
+  provider and model. Tests use `AppTest` offline; the `offline` fixture in
+  `tests/test_dashboard.py` replaces `LLMClient.from_config` in every test
+  (keep it so: a real `.env` may say claude-cli). `eval/timed_run.py` times
+  whole runs per stage (dry run by default; `--live`, `--no-budget`).
 - **Diagnostic tools:** `riskpilot.core.diagnostics` has the eight tools
   (design §12.0). The LLM supplies only `ticker`/`date`/`window`, and
   `call_tool(name, args, state)` injects `panel`/`returns`/`backtest`/

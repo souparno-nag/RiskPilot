@@ -275,6 +275,7 @@ riskpilot/
 │   ├── adapters/
 │   │   ├── market_data.py      # yfinance + parquet cache
 │   │   ├── llm.py              # LLM client: OpenRouter, Groq, claude CLI
+│   │   ├── run_store.py        # stored runs for the hosted demo (§13)
 │   │   └── config_loader.py
 │   ├── core/
 │   │   ├── returns.py          # price → log returns
@@ -293,7 +294,8 @@ riskpilot/
 │   │   ├── nodes.py            # node functions
 │   │   ├── routers.py          # conditional edge functions
 │   │   ├── subgraph.py         # investigator subgraph + Send fan-out
-│   │   └── build.py            # graph assembly
+│   │   ├── build.py            # graph assembly
+│   │   └── stream.py           # background run, events for the dashboard (§17.1)
 │   └── prompts/
 │       ├── investigator.txt
 │       ├── commentary.txt
@@ -306,6 +308,7 @@ riskpilot/
 │   ├── contamination_sensitivity.py  # §10.4 check → README table (T2.5)
 │   ├── README.md               # case selection methodology
 │   ├── run_eval.py             # LLM-as-Judge harness
+│   ├── timed_run.py            # per-stage timing of whole runs (§17.1)
 │   ├── reviewer_log.jsonl      # verdict base-rate instrumentation
 │   └── investigator_log.jsonl  # tool calls, hypotheses, iterations
 ├── tests/
@@ -316,6 +319,7 @@ riskpilot/
 │   ├── test_investigator.py    # loop bounds, no-repeat, termination
 │   └── test_guardrail.py
 ├── data/cache/                 # gitignored parquet cache
+├── runs/                       # stored runs (committed: the hosted demo reads them)
 ├── .env.example                # LLM provider, model and key settings (§12.1)
 ├── .python-version             # 3.12 (venv: python3.12 -m venv .venv)
 ├── pytest.ini                  # pythonpath = . so tests import riskpilot
@@ -555,6 +559,12 @@ class RiskPilotState(TypedDict, total=False):
     correction_failed: Optional[str]  # a correction round's writer call
                                       # failed: the run ends on the last
                                       # checked text, flagged (T6.4)
+
+    # whole-run budget (T7.1, §17.1)
+    run_deadline: Optional[float]     # clock() reading past which no LLM
+                                      # stage starts; None = no budget
+    budget_exhausted: Optional[str]   # set by the LLM stage that found the
+                                      # budget spent; the run ends
 
     # diagnostics
     errors: Annotated[list[str], operator.add]
@@ -2436,6 +2446,69 @@ Implementation notes:
 - The dashboard reads state and renders. If you find yourself computing a risk
   number inside `dashboard.py`, it belongs in `core/`.
 
+**As built (T7.1).**
+
+*Two modes.* **Local** (default): Run uses the provider `.env` configures
+(`LLMClient.from_config`; claude-cli for the owner), under the whole-run
+budget from config (`investigator.whole_run_budget_seconds`). A provider
+problem means no client: the run is metrics-only and the commentary panel
+names the problem. **Hosted** (`RISKPILOT_HOSTED=1`, read by
+`llm.is_hosted()`): no LLM client is built and no LLM call is made. The
+metrics are computed live; the investigation and commentary panels show the
+most recent **stored run** (`adapters/run_store.py`), with a banner naming
+its `as_of`, when it ran, and its provider and model, and saying the demo
+makes no LLM calls. `run_store.latest(as_of)` prefers the newest run for the
+requested date, else the newest of any date, in which case a warning says
+the text describes another date's figures. A local run is stored
+(`runs/<as_of>_<run_at>.json`) when its commentary was checked (`storable`:
+`final_commentary` and `guardrail` present), never on a timeout. `runs/` is
+committed, not ignored: the hosted deployment can only read what is in git,
+so the owner commits the run to show. A stored run keeps the escalated
+tickers, investigations (evidence and reasoning), draft, review, final text,
+guardrail report, correction count, budget and correction notices, errors,
+timeline and usage.
+
+*Streaming.* Run starts the graph in a background thread
+(`graph/stream.py`: `start_run` → `RunHandle.events`, `stream_mode=["updates",
+"values"]`). The script thread reads the events and draws each section once
+as its data arrives: data status, portfolio cards, the backtest table, each
+finished investigation. No widgets or charts are drawn mid-run, since a
+second draw would duplicate their IDs. An `st.status` box shows per-stage
+progress: each finished node with its time, "Investigating NVDA: 3 of 6
+tools called, working hypothesis …" from the `investigate` wrapper's
+progress callback (`nodes.Progress`), then the writer, any correction round
+and the reviewer. When the run ends, the result (state, timeline, usage,
+mode, stored-run path) goes to `st.session_state` and the page reruns to
+draw the full panels. The page stops waiting at `run_deadline` plus a 2 s
+grace for the deterministic guardrail, but never before the deterministic
+half is done (`RunHandle.deterministic_done`): the metrics always render.
+Past that point it renders metrics only with a timeout notice; the
+background thread starts no further LLM stage (§17.1) and ends.
+
+*Panels.* Row 1 adds the anomaly card (merged anomalies, with the escalated
+count). Row 2's per-asset table has a `Flag` column (⚠ escalated). The
+correlation heatmap is an Altair diverging blue–gray–red scale on a fixed
+−1…+1 domain with the value in each cell; the table stays in a "Table view"
+expander. Row 3 is a table with Breaches and Expected first, then test days,
+the Kupiec p-value marked "(low power)" when `low_power_warning`,
+independence, and the three-state badge (✓ calibrated / ⚠ miscalibrated /
+? inconclusive). Below it, a chart of one holding's daily returns over the
+test window with its breach days marked (a selectbox picks the holding). The
+VaR line itself is not drawn: the rolling VaR series isn't in state, and
+computing it in the app would break the rule above. Row 4 has one card per
+investigation: hypothesis badge, confidence, "N tools · concluded / capped /
+stopped", an "Evidence chain" expander (the ordered calls with args and
+result summary, errors shown, and which call changed the hypothesis) and an
+"Investigator reasoning" expander, which says the writer never sees it.
+Escalated tickers without an investigation are listed. Row 5 has the badges
+(guardrail ✓ verified (N claims) / ⚠ N unverified; reviewer ✓ affirmed /
+✓ committed / ⚠ disagreement / ⚠ review inconclusive; ↻ corrected after N
+retries), any budget or correction notice, the portfolio summary, per-holding
+expanders, the reviewer's added observation, "Reviewer notes" and "Guardrail
+detail" (the claim table, failures first). A "Run details" expander gives
+the mode, the LLM, total time against the budget, the per-node timeline and
+per-stage usage.
+
 ## 14. Eval harness (`eval/run_eval.py`)
 
 ### 14.1 Case selection — stratified, partly random
@@ -2594,6 +2667,13 @@ flattering one.
 | `test_guardrail_tolerates_rounding` | "42%" against 0.4213 → verified |
 | `test_guardrail_tolerance_small_magnitude` | "2.1%" against VaR 0.0208 → verified; "2.9%" → rejected. Pins hybrid tolerance at small values, where relative-only and absolute-only diverge sharply |
 | `test_guardrail_allows_snapshot_relational` | "div. benefit fell as correlations rose" with no investigation → verified (Category A) |
+| `test_budget_cuts_the_correction_round` | With a fake clock: writer and reviewer fit the 180 s budget, the correction round would start past it, so the run ends on the checked text, flagged, with `budget_exhausted` |
+| `test_budget_stops_before_the_reviewer` | A writer that ran past the budget: no review, no guardrail, no final text |
+| `test_budget_spent_before_investigations` | Budget 0: no investigator or writer call; each escalated ticker gets a stopped result naming the run budget |
+| `test_page_stops_waiting_at_the_budget` | A call hung past `until`: the stream reader stops with the metrics in its view, never before the deterministic half is done |
+| `test_local_run_investigates_writes_and_stores` | Dashboard, scripted LLM: investigation card and evidence chain, commentary badges, timeline, and the run saved to `runs/` |
+| `test_hosted_mode_shows_the_stored_run_and_calls_no_llm` | Hosted: no LLM client is built; live metrics; the same-date stored run's investigations and commentary, with provider and model named |
+| `test_spent_budget_renders_metrics_only` | Dashboard with the budget spent: no writer call, metrics render, timeout notice, nothing stored |
 | `test_writer_gets_findings_not_reasoning` | An investigated ticker's DATA entry has hypothesis, confidence, terminated_by and evidence only; the live run's COVID-19 reasoning appears nowhere in the writer prompt |
 | `test_interpreted_draft_passes_the_guardrail` | A draft in the tightened prompt's style (2–4 sentences, ≤ 6 figures a section, interpretation in relational words, causal words only for the investigated ticker) is accepted in one call and passes the guardrail with every figure verified |
 | `test_writer_limits_section_length` | A section over 4 sentences, or live run 1's 16-figure AAPL section, is retried once with the problem named per section; a second over-long reply is kept and flagged in `errors` |
@@ -2813,7 +2893,7 @@ contains duplicates.
 | Investigator requests unknown tool | Return error into evidence, continue loop | Visible in evidence chain |
 | Context ticker (peer/benchmark) unavailable | Tool returns "peer data unavailable" into evidence; run unaffected | Noted in evidence chain |
 | Ticker has empty peer list | `check_peer_correlation` returns explicit "no peer group configured" | Noted in evidence chain |
-| Whole-run budget (180 s) exhausted | Abandon remaining LLM stages | Metrics render; commentary section shows timeout notice |
+| Whole-run budget (180 s) exhausted | Abandon remaining LLM stages: none starts past `run_deadline`; running investigations stop at it; a draft not yet reviewed and checked never renders; in a correction round the last checked text stands, flagged. The page stops waiting at the deadline (+2 s grace), never before the metrics are done | Metrics render; commentary section shows timeout notice |
 | Diagnostic tool raises | Structured error in `result_values`, loop continues | Tool row shows failure in the chain |
 | Investigator repeats identical call | Refusal note returned instead of re-running | Visible in evidence chain |
 | One investigation fails entirely | The `investigate` wrapper catches it and returns a `terminated_by="error"` result for that ticker; other `Send` branches unaffected | That ticker shows "investigation unavailable" |
@@ -2863,6 +2943,21 @@ for chunk in graph.stream(initial_state, stream_mode="updates"):
 
 Log per-stage latency and token counts every run so the eval reports measured
 distributions rather than these estimates.
+
+**As built (T7.1).** The budget is `investigator.whole_run_budget_seconds`
+(180), read by `build.budget_seconds(cfg)`. `run`/`stream.start_run(...,
+budget=)` set `run_deadline = clock() + budget` in state; None (tests, eval
+scripts) means no budget. It counts from the start of the run, market data
+included. `write_commentary` and `review_commentary` check it before calling
+(`nodes.budget_spent`) and set `budget_exhausted`; `after_writer` and the new
+`after_review` edge then end the run, so the guardrail never checks, and the
+page never shows, an unreviewed draft. The `investigate` wrapper folds
+`run_deadline` (in the `Send` payload) into its own deadline, with a message
+naming the run budget (`deadline_reason`). Per-stage timing:
+`RunHandle.timeline` (when each node finished) is shown under "Run details"
+and kept in stored runs. `eval/timed_run.py` prints it per date, with
+per-stage LLM usage and whether the run fit the budget (`--no-budget`
+measures past it).
 
 ## 18. Build order
 
