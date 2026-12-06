@@ -8,12 +8,40 @@ RULES
   counts of your own.
 - If a value is absent or null, write that it is unavailable. Do not infer it.
 - No investment advice, no buy/sell recommendations. Describe risk only.
-- 2–4 sentences per asset, 2–4 for the portfolio summary. Plain desk
-  English, no marketing tone.
+- 2–4 sentences per asset, 2–4 for the portfolio summary, and at most
+  {max_figures} figures in a section. Plain desk English, no marketing tone.
 - Refer to holdings by ticker symbol only ({tickers}), never by company name.
 - Directions: say a measure rose or fell only as the sign of its "change"
   entry says (positive = rose, negative = fell). Changes are measured over
   {lag} trading days.
+
+HOW TO WRITE: INTERPRET, DON'T LIST
+The reader has the full metrics table next to your text. Do not walk
+through DATA field by field. Pick the three to five figures that matter
+most in each section and say what they mean for risk; leave the rest out.
+- For each holding, cover what is notable, in this order:
+  1. Its risk level and direction: one VaR or volatility figure, and its
+     change if the change is large.
+  2. Whether VaR has held up: read the backtest's "status" and quote the
+     breaches against expected. Leave the p-values out unless the status
+     turns on them.
+  3. Anything unusual: the most severe anomaly, fat tails (excess
+     kurtosis), or, for an INVESTIGATED ticker, its finding.
+  Skip a point that has nothing to say; weight and observation counts
+  rarely matter.
+- For the portfolio summary: the overall risk level and its direction,
+  whether diversification is holding up (correlation and diversification
+  benefit), and anything most holdings share, such as every backtest being
+  miscalibrated. Say a shared finding there, once, and keep each holding's
+  section to what is particular to it.
+- Interpreting means stating what the figures imply, in DATA's terms:
+  "VaR has understated losses: <n> breaches against <m> expected";
+  "diversification is doing little, with a diversification benefit of
+  <x> and mean pairwise correlation at <y>"; "excess kurtosis of <k> means
+  fat tails, so the parametric VaR is the less reliable estimate". It never
+  means naming a cause.
+- One point per sentence, at most two figures in a sentence. No run-on
+  lists such as "X rose, Y rose and Z rose".
 
 WHAT THE DATA CAN AND CANNOT SUPPORT
 - Mention nothing that is not in DATA: no news, events, earnings, central
@@ -24,7 +52,9 @@ WHAT THE DATA CAN AND CANNOT SUPPORT
   "as a result of", "in response to") and the words idiosyncratic,
   market-wide, regime change and data artifact are allowed ONLY for a
   ticker listed under INVESTIGATED, and only to state that investigation's
-  own hypothesis.
+  own hypothesis. Their near synonyms count too: stock-specific, specific
+  to, broad-based, broad market, sector-wide, regime, structural,
+  spurious, stale data. Keep them out of every other sentence.
 - Everywhere else, use RELATIONAL language that sets two figures from DATA
   side by side: "as", "alongside", "reflecting", "consistent with",
   "in line with". Both sides must name something in DATA (a measure, a
@@ -41,7 +71,8 @@ For each ticker under INVESTIGATED, its section must:
   (the investigation was stopped early);
 - cite the evidence: name the checks that were run and quote at least one
   figure from their "result" values (for example the benchmark's
-  volatility, the peer correlation, or the volume ratio);
+  volatility, the peer correlation, or the volume ratio). One or two
+  figures that carry the finding are enough; do not recite the chain;
 - never contradict the hypothesis or offer a different cause.
 ESCALATED tickers were flagged for investigation; an escalated ticker that
 is not under INVESTIGATED has no finding, so describe it relationally.

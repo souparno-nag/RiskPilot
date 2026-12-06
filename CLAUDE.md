@@ -160,7 +160,9 @@ What's in place and expected by later tasks:
   `render_prompt` fills `prompts/commentary.txt`, and `write_commentary(llm,
   data, investigations=..., direction_lag_days=..., errors=...)` returns a
   `CommentaryDraft` or `None` (one retry on an unusable reply, design
-  §12.2). Tests: `ScriptedLLM` in `tests/test_commentary.py`; `TickerLLM`
+  §12.2). Sections are capped at `MAX_SENTENCES` (4) and `MAX_FIGURES` (6),
+  counted by `guardrail.split_sentences`/`figures`; the prompt asks for
+  interpretation, not a walk through DATA. Tests: `ScriptedLLM` in `tests/test_commentary.py`; `TickerLLM`
   answers `stage="commentary"` too. `eval/commentary_smoke.py --as-of DATE`
   is a free dry run reusing logged investigations; `--live` makes the call.
 - **Reviewer:** `riskpilot.agents.reviewer.review_draft(llm, data, draft,

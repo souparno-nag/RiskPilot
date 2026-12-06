@@ -14,7 +14,9 @@ if the reply is retried), prints the draft and checks it with the guardrail
     .venv/bin/python eval/commentary_smoke.py --as-of 2020-03-20 --live
 
 Each live run is appended to eval/commentary_smoke.jsonl, and the call to
-eval/llm_calls.jsonl (both gitignored).
+eval/llm_calls.jsonl (both gitignored). A live run also prints each
+section's sentences, figures and words beside the previous logged draft for
+the same date, if there is one, to compare prompt versions.
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from riskpilot.adapters.config_loader import load_config  # noqa: E402
 from riskpilot.adapters.investigation_log import DEFAULT_LOG_PATH, jsonable  # noqa: E402
 from riskpilot.adapters.llm import LLMClient, usage_by_stage  # noqa: E402
 from riskpilot.agents import commentary  # noqa: E402
-from riskpilot.core.guardrail import verify_commentary  # noqa: E402
+from riskpilot.core.guardrail import figures, split_sentences, verify_commentary  # noqa: E402
 from riskpilot.graph.build import run  # noqa: E402
 from riskpilot.models import InvestigationResult, ToolCall  # noqa: E402
 
@@ -71,6 +73,32 @@ def logged_investigations(as_of: dt.date, tickers, path: Path = DEFAULT_LOG_PATH
         )
         for t, r in found.items()
     }
+
+
+def previous_draft(as_of: dt.date, path: Path = SMOKE_LOG) -> dict | None:
+    """The latest logged live run for ``as_of``: its draft, model and time."""
+    found = None
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line)
+            if r.get("as_of") == as_of.isoformat() and r.get("draft"):
+                found = r
+    return found
+
+
+def shape(text: str) -> str:
+    return f"{len(split_sentences(text))} sent, {len(figures(text)):>2} fig, {len(text.split()):>3} words"
+
+
+def compare(sections: dict[str, str], previous: dict | None) -> list[str]:
+    """One line per section: this draft's shape, and the previous draft's."""
+    if previous is None:
+        return [f"  {k:<18} {shape(v)}" for k, v in sections.items()]
+    old = previous["draft"]
+    lines = [f"  {'section':<18} {'this draft':<28} previous ({previous.get('model')}, {previous.get('logged_at')})"]
+    for k, v in sections.items():
+        lines.append(f"  {k:<18} {shape(v):<28} {shape(old[k]) if k in old else '-'}")
+    return lines
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -125,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Not configured: {client.problem}")
         return 1
     print(f"\nmodel: {client.describe()}")
+    previous = previous_draft(args.as_of)
     errors: list[str] = []
     draft = commentary.write_commentary(
         client, data, investigations=invs, direction_lag_days=th.direction_lag_days, errors=errors
@@ -158,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
     for c in failed:
         value = "" if c.parsed_value is None else f" {c.parsed_value:g}"
         print(f"  {c.status} [{c.asset or 'portfolio'}]{value}: {c.note or c.metric or ''}\n    \"{c.sentence}\"")
+    print(f"\n## Shape (limits: {commentary.MAX_SENTENCES} sentences, {commentary.MAX_FIGURES} figures a section)")
+    print(*compare(sections, previous), sep="\n")
     print(f"\nusage: {usage_by_stage(client.records)}")
 
     record = {

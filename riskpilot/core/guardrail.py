@@ -131,7 +131,9 @@ __all__ = [
     "REL_TOL",
     "Fact",
     "evidence_facts",
+    "figures",
     "ground_truth",
+    "split_sentences",
     "stated_hypotheses",
     "verify_commentary",
 ]
@@ -554,6 +556,28 @@ def _sentences(text: str) -> list[str]:
     if text[start:].strip():
         out.append(text[start:].strip())
     return out
+
+
+def split_sentences(text: str) -> list[str]:
+    """The sentences of ``text`` as every check reads them."""
+    return _sentences(text or "")
+
+
+# A bare "95%" / "99%" is a confidence label: DATA writes figures with decimals.
+_LEVEL_LABEL = re.compile(r"9[59]\s*%")
+
+
+def figures(text: str) -> list[str]:
+    """The figures quoted in ``text``: every number the checks would read,
+    minus dates, windows ("20-day"), names ("COVID-19") and bare 95%/99%
+    confidence labels. The writer's figure budget (§12.2) counts these."""
+    text = text or ""
+    ignored = [(m.start(), m.end()) for m in _IGNORE.finditer(text)]
+    return [
+        m.group(0).strip()
+        for m in _NUMBER.finditer(text)
+        if not _masked(m.start(), m.end(), ignored) and not _LEVEL_LABEL.fullmatch(m.group(0).strip())
+    ]
 
 
 @dataclass(frozen=True)

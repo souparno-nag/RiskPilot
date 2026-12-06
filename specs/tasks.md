@@ -391,8 +391,11 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 **Done:** every box is ticked, and the writer's first real draft passes the guardrail once the guardrail's misreadings are fixed. T6.1 has no separate Done-when line.
 
 **Follow-up (2026-12-06): tighten the writer (finding (1)).**
-- [~] Prompt asks for interpretation in 2–4 sentences per section, not a walk through DATA; sentence and figure limits enforced (one retry); tests with the fake LLM
+- [x] Prompt asks for interpretation in 2–4 sentences per section, not a walk through DATA; sentence and figure limits enforced (one retry); tests with the fake LLM
 - [ ] One live comparison call on `claude-cli`, 2020-03-20, against live run 1's draft (user runs it)
+
+> Built: the "HOW TO WRITE: INTERPRET, DON'T LIST" block in `prompts/commentary.txt`; `commentary.length_problems` with `MAX_SENTENCES` = 4 and `MAX_FIGURES` = 6, counted by the guardrail's readers (`guardrail.split_sentences` / `figures`). An over-long section joins the existing one-retry path. Live run 1 already had 4 sentences everywhere, so the figure budget is what bites: its sections quote 12–23 figures. Tests: `test_interpreted_draft_passes_the_guardrail`, `test_writer_limits_section_length`, `test_figures_and_sentences_read_like_the_guardrail`, all on the fake LLM; 416 pass. `eval/commentary_smoke.py --live` now prints each section's sentences/figures/words beside the previous logged draft for the date. Design §12.2 and §15 updated.
+> Next: the user's live comparison call (command: `LLM_PROVIDER=claude-cli .venv/bin/python eval/commentary_smoke.py --as-of 2020-03-20 --live`). Check the guardrail still passes, every section is within the limits with no retry, and the prose interprets rather than lists. Note any loss of a material finding, since the reviewer (T6.3) treats an omitted material risk as `disagree`.
 
 ### T6.2 Guardrail checks 4–5
 - [x] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)

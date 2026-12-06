@@ -20,8 +20,10 @@ Every one is within the guardrail's tolerance of the true value (§10.5).
 usable when it is a JSON object with a ``portfolio_summary`` string and a
 ``per_asset`` string for every holding (other keys are dropped and noted),
 and each investigated ticker's section states its investigation's
-hypothesis ("inconclusive" for an inconclusive one). An unusable reply is
-retried once, with the problems appended to the prompt. If the retry is
+hypothesis ("inconclusive" for an inconclusive one), and no section runs
+past ``MAX_SENTENCES`` sentences or ``MAX_FIGURES`` figures (as the guardrail
+reads them): the writer is asked to interpret a few figures, not to recite
+DATA. An unusable reply is retried once, with the problems appended to the prompt. If the retry is
 still unusable, a structurally valid draft is kept with the problem in
 ``errors`` (the guardrail and reviewer still see it); with none, the result
 is ``None``. An adapter failure is not retried here: the adapter already
@@ -39,7 +41,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from riskpilot.core.anomaly import top_anomalies
-from riskpilot.core.guardrail import stated_hypotheses
+from riskpilot.core.guardrail import figures, split_sentences, stated_hypotheses
 from riskpilot.models import (
     AnomalyRecord,
     BacktestResult,
@@ -53,8 +55,11 @@ from riskpilot.models import (
 __all__ = [
     "Correction",
     "MAX_ATTEMPTS",
+    "MAX_FIGURES",
+    "MAX_SENTENCES",
     "correction_from",
     "describe_failure",
+    "length_problems",
     "PROMPT_PATH",
     "STAGE",
     "parse_reply",
@@ -67,6 +72,12 @@ __all__ = [
 
 STAGE = "commentary"  # the LLM adapter's per-stage label (§12.1)
 MAX_ATTEMPTS = 2  # one retry on an unusable reply
+# Section length (§12.2): the spec's "2–4 sentences", and a figure budget,
+# since four sentences can still recite all of DATA (live run 1 quoted 12–23
+# figures per section). Only the maxima are enforced: a short section on a
+# quiet holding is not worth a retry.
+MAX_SENTENCES = 4
+MAX_FIGURES = 6
 PROMPT_PATH = Path(__file__).resolve().parents[1] / "prompts" / "commentary.txt"
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
@@ -364,7 +375,7 @@ def render_prompt(
     previous commentary and its failed claims. ``problems`` (a rejected
     reply's) are appended for the retry.
     """
-    values = {**prompt_values(data), "lag": str(direction_lag_days)}
+    values = {**prompt_values(data), "lag": str(direction_lag_days), "max_figures": str(MAX_FIGURES)}
     template = PROMPT_PATH.read_text(encoding="utf-8")
     prompt = _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)
     if correction is not None:
@@ -424,6 +435,23 @@ def unstated_hypotheses(
     return problems
 
 
+def length_problems(sections: Mapping[str, str]) -> list[str]:
+    """One problem per section over ``MAX_SENTENCES`` sentences or
+    ``MAX_FIGURES`` figures, counted as the guardrail splits and reads them."""
+    problems = []
+    for key, text in sections.items():
+        name = "portfolio summary" if key == "portfolio_summary" else f"{key} section"
+        n_sentences, n_figures = len(split_sentences(text)), len(figures(text))
+        if n_sentences > MAX_SENTENCES:
+            problems.append(f"the {name} has {n_sentences} sentences: write 2–{MAX_SENTENCES}")
+        if n_figures > MAX_FIGURES:
+            problems.append(
+                f"the {name} quotes {n_figures} figures: keep at most {MAX_FIGURES}, "
+                "the ones that matter, and say what they mean"
+            )
+    return problems
+
+
 def write_commentary(
     llm: LLM,
     data: dict,
@@ -466,7 +494,7 @@ def write_commentary(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
         )
-        problems = best_problems = unstated_hypotheses(sections, invs)
+        problems = best_problems = unstated_hypotheses(sections, invs) + length_problems(sections)
         errors.extend(f"commentary: {n}" for n in notes)
         if not problems:
             return best

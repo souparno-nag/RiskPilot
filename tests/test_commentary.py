@@ -18,7 +18,7 @@ from test_guardrail import NVDA_2020_REASONING, asset, investigation, tool  # T6
 
 from riskpilot.adapters.llm import LLMResponse
 from riskpilot.agents import commentary
-from riskpilot.core.guardrail import verify_commentary
+from riskpilot.core.guardrail import figures, split_sentences, verify_commentary
 from riskpilot.models import AnomalyRecord, BacktestResult, PortfolioRisk, RiskSnapshot
 
 TICKERS = ["AAPL", "MSFT", "NVDA"]
@@ -135,6 +135,47 @@ GOOD = {
         ),
     },
 }
+
+
+# The prompt's style (§12.2): a few figures per section, each with what it means.
+TIGHT = {
+    "portfolio_summary": (
+        "Portfolio 95% VaR is 1.87%, close to the 1.72% parametric estimate. "
+        "Diversification is doing less: the diversification benefit fell to 0.58% as mean "
+        "pairwise correlation rose to 0.52. "
+        "Every holding's 95% VaR backtest is miscalibrated, with breaches that are not independent."
+    ),
+    "per_asset": {
+        "AAPL": (
+            "AAPL's 95% VaR is 2.04%, with 20-day volatility at 27.60%. "
+            "Its 24 breaches are close to the 25.2 expected, so the backtest's miscalibration "
+            "comes from breaches arriving together rather than from VaR set too low."
+        ),
+        "MSFT": (
+            "MSFT's 95% VaR fell to 2.08%, the lowest-risk reading alongside AAPL's. "
+            "Its 22 breaches sit below the 25.2 expected, yet the backtest is miscalibrated: "
+            "the breaches are not independent."
+        ),
+        "NVDA": (
+            "NVDA's 95% VaR of 3.10% is the highest in the book. "
+            "VaR has understated its losses: 39 breaches against 25.2 expected. "
+            "Excess kurtosis of 6.8 means fat tails, so the parametric VaR is the less reliable estimate. "
+            "The investigation found the move market-wide (high confidence): SPY's volatility was "
+            "78.30% and NVDA's peer correlation rose to 0.9008."
+        ),
+    },
+}
+
+# Live run 1's AAPL section (2026-12-05, 2020-03-20): four sentences, 16 figures.
+LIVE_RUN_1_AAPL = (
+    "AAPL carries a 25.00% weight with a 95% VaR of 3.22% and 99% VaR of 6.75%, while 20-day "
+    "volatility is 101.77% and 60-day volatility is 62.86%. Over the period, 20-day volatility rose "
+    "+70.35%, 60-day volatility rose +39.76%, 95% VaR rose +0.60%, and 99% VaR rose +1.86%. The 95% "
+    "VaR backtest records 39 breaches against 25.2 expected, a breach rate of 7.74%, with a Kupiec "
+    "p-value of 0.008787 and Christoffersen p-value of 0.07431; breaches are independent and the model "
+    "is miscalibrated. Three high-severity return anomalies are flagged, including a +8.90% return on "
+    "2020-03-02 with a z-score of 4.718."
+)
 
 
 class ScriptedLLM:
@@ -262,6 +303,15 @@ def test_prompt_carries_the_rules(data):
         "Use ONLY numbers that appear in the DATA block",
         "No investment advice",
         "2–4 sentences per asset",
+        f"at most\n  {commentary.MAX_FIGURES} figures in a section",
+        "HOW TO WRITE: INTERPRET, DON'T LIST",
+        "Do not walk\nthrough DATA field by field",
+        "say what they mean for risk",
+        "Say a shared finding there, once",
+        "It never\n  means naming a cause",
+        "at most two figures in a sentence",
+        "specific\n  to, broad-based",
+        "do not recite the chain",
         "allowed ONLY for a\n  ticker listed under INVESTIGATED",
         "use RELATIONAL language",
         "no news, events, earnings",
@@ -370,6 +420,61 @@ def test_good_draft_passes_the_guardrail(data, snapshot, bt, anomalies, nvda):
     report = verify_commentary(sections, snapshot, bt, anomalies, investigations=[nvda])
     assert report.passed, [(c.sentence, c.status, c.note) for c in report.claims if c.status != "verified"]
     assert re.search(r"market-wide", draft.per_asset["NVDA"])
+
+
+def test_figures_and_sentences_read_like_the_guardrail():
+    text = (
+        "AAPL's 95% VaR is 3.22%, and 20-day volatility rose +70.35% to 101.77%. "
+        "The backtest shows 39 breaches vs. 25.2 expected on 2020-03-02 (z-score 4.718), "
+        "not a COVID-19 story. VaR 99% is 6.75%."
+    )
+    # Not figures: the 95%/99% labels, the 20-day window, the date, a name.
+    assert figures(text) == ["3.22%", "+70.35%", "101.77%", "39", "25.2", "4.718", "6.75%"]
+    # Decimals and "vs." don't end a sentence.
+    assert len(split_sentences(text)) == 3
+    assert len(figures(LIVE_RUN_1_AAPL)) == 16 and len(split_sentences(LIVE_RUN_1_AAPL)) == 4
+
+
+def test_interpreted_draft_passes_the_guardrail(data, snapshot, bt, anomalies, nvda):
+    """The prompt's style (a few figures, each interpreted) stays inside the
+    guardrail: relational words only beside data, causal words only for NVDA."""
+    llm, errors = ScriptedLLM(TIGHT), []
+    draft = write(llm, data, nvda, errors)
+    assert errors == [] and len(llm.calls) == 1
+    sections = {"portfolio_summary": draft.portfolio_summary, **draft.per_asset}
+    assert commentary.length_problems(sections) == []
+    for key, text in sections.items():
+        assert 2 <= len(split_sentences(text)) <= commentary.MAX_SENTENCES, key
+        assert len(figures(text)) <= commentary.MAX_FIGURES, key
+    report = verify_commentary(sections, snapshot, bt, anomalies, investigations=[nvda])
+    assert report.passed, [(c.sentence, c.status, c.note) for c in report.claims if c.status != "verified"]
+    assert report.n_verified >= 15  # the figures that are there are checked, not skipped
+
+
+def test_writer_limits_section_length(data, nvda):
+    """A figure dump, or a section past four sentences, is retried once with
+    the problem named; a second one is kept and flagged."""
+    five = " ".join(["AAPL's 95% VaR is 2.04%."] * 5)
+    dump = {**TIGHT, "per_asset": {**TIGHT["per_asset"], "AAPL": five, "MSFT": LIVE_RUN_1_AAPL}}
+    assert commentary.length_problems({"AAPL": five, "MSFT": LIVE_RUN_1_AAPL}) == [
+        "the AAPL section has 5 sentences: write 2–4",
+        "the MSFT section quotes 16 figures: keep at most 6, the ones that matter, and say what they mean",
+    ]
+    assert commentary.length_problems({"portfolio_summary": LIVE_RUN_1_AAPL})[0].startswith(
+        "the portfolio summary quotes 16 figures"
+    )
+
+    llm, errors = ScriptedLLM(dump, TIGHT), []
+    draft = write(llm, data, nvda, errors)
+    assert errors == [] and len(llm.calls) == 2 and draft.per_asset == TIGHT["per_asset"]
+    retry = llm.calls[1][1]
+    assert "YOUR PREVIOUS REPLY WAS REJECTED" in retry
+    assert "the AAPL section has 5 sentences" in retry and "the MSFT section quotes 16 figures" in retry
+
+    llm, errors = ScriptedLLM(dump, dump), []
+    draft = write(llm, data, nvda, errors)
+    assert draft is not None and draft.per_asset["MSFT"] == LIVE_RUN_1_AAPL  # kept: the guardrail still checks it
+    assert len(errors) == 1 and errors[0].startswith("commentary: kept a draft with problems: the AAPL section has 5")
 
 
 def test_smoke_script_rebuilds_logged_investigations(tmp_path, nvda):

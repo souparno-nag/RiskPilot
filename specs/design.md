@@ -2197,6 +2197,29 @@ ticker's section must state the hypothesis and confidence, say
 "inconclusive" when it is, mark a finding provisional when `terminated_by`
 isn't `concluded`, and quote at least one figure from the evidence.
 
+**Tightened (2026-12-06).** Live run 1's draft kept to four sentences a
+section but recited DATA: 12–23 figures per section, with little said
+about what they meant (T6.1 finding (1)). The prompt now has a "HOW TO
+WRITE: INTERPRET, DON'T LIST" block. The reader has the metrics table, so
+each section picks three to five figures and says what they imply. For a
+holding that is its risk level and direction, whether VaR has held up (the
+backtest's status, breaches against expected), and anything unusual
+(anomaly, fat tails, the investigation's finding). The portfolio summary
+covers level, diversification, and findings the holdings share, stated
+once. The prompt shows example interpretations with `<n>` placeholders,
+not figures, so no example number can leak into a draft. It allows at most
+two figures a sentence, asks for one or two evidence figures rather than
+the whole chain, and lists the hypothesis words' near synonyms (specific
+to, broad-based, structural, regime...) that check 4 reads as hypotheses,
+so interpretive wording stays inside the guardrail. Limits:
+`commentary.MAX_SENTENCES` = 4 and `MAX_FIGURES` = 6 per section, counted
+with the guardrail's own readers (`guardrail.split_sentences`,
+`guardrail.figures`: every number check 1 would read, minus dates, windows,
+names and bare 95%/99% labels). Only the maxima are enforced. A one-sentence
+section on a quiet holding is not worth a retry, so the prompt's "2–4"
+lower bound is guidance only. These are prompt rules, not risk thresholds,
+so they are constants beside the prompt rather than config.
+
 *DATA* (`commentary.writer_data`) is one JSON object: `as_of`, `portfolio`
 (VaRs, parametric VaR and divergence, volatility, diversification benefit,
 mean and pairwise correlations, `change`) and `per_asset` (weight, VaRs,
@@ -2219,8 +2242,9 @@ digits. All are within the guardrail's tolerance of the true values.
 and a non-empty `per_asset` string for every holding (other keys are
 dropped, with a note in `errors`), and each investigated ticker's section
 states its hypothesis as check 4 reads it (`guardrail.stated_hypotheses`), or
-"inconclusive". An unusable reply is retried once, with its problems
-appended to the prompt. After that, a structurally valid draft is kept with
+"inconclusive", and no section is over `MAX_SENTENCES` sentences or
+`MAX_FIGURES` figures (`commentary.length_problems`). An unusable reply is
+retried once, with its problems appended to the prompt. After that, a structurally valid draft is kept with
 the problem in `errors` (the reviewer and guardrail still see it). Without
 one the node returns `draft=None` and the run renders metrics without
 commentary (§17). An adapter failure isn't retried again: the adapter
@@ -2571,6 +2595,8 @@ flattering one.
 | `test_guardrail_tolerance_small_magnitude` | "2.1%" against VaR 0.0208 → verified; "2.9%" → rejected. Pins hybrid tolerance at small values, where relative-only and absolute-only diverge sharply |
 | `test_guardrail_allows_snapshot_relational` | "div. benefit fell as correlations rose" with no investigation → verified (Category A) |
 | `test_writer_gets_findings_not_reasoning` | An investigated ticker's DATA entry has hypothesis, confidence, terminated_by and evidence only; the live run's COVID-19 reasoning appears nowhere in the writer prompt |
+| `test_interpreted_draft_passes_the_guardrail` | A draft in the tightened prompt's style (2–4 sentences, ≤ 6 figures a section, interpretation in relational words, causal words only for the investigated ticker) is accepted in one call and passes the guardrail with every figure verified |
+| `test_writer_limits_section_length` | A section over 4 sentences, or live run 1's 16-figure AAPL section, is retried once with the problem named per section; a second over-long reply is kept and flagged in `errors` |
 | `test_data_figures_pass_the_guardrail` | Every DATA figure quoted as written verifies against the guardrail (formats are within tolerance) |
 | `test_escalated_ticker_must_state_its_hypothesis` | A section that omits or contradicts its investigation's hypothesis is retried once, then kept and flagged in `errors` |
 | `test_writer_runs_once_after_all_investigations` | With 3 parallel investigations the writer runs once, last, and sees all three |
