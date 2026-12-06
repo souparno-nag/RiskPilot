@@ -391,7 +391,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Validation: disagree needs non-empty `revised_sections` keyed by `portfolio_summary` or a drafted ticker, commit needs `added_observation`; retry once, then `affirm` + `inconclusive`
 - [x] Final text = draft with revised sections swapped in (or observation appended); the guardrail checks this final text, not the draft
 - [x] `eval/reviewer_log.jsonl` from the first run
-- [~] Planted-error harness: inject known errors, measure catch rate
+- [x] Planted-error harness: inject known errors, measure catch rate
   > Harness built: `eval/planted_errors.py` (10 error kinds + clean controls), 5 offline tests in `tests/test_planted_errors.py`. The catch rate needs the live run.
 
 > Built: `agents/reviewer.py` + `prompts/reviewer.txt`; nodes `review_commentary` and `guardrail_check` (the guardrail on the final text; T6.4 adds the retry edge); state key `final_commentary`; `adapters/review_log.py` → `eval/reviewer_log.jsonl`, with the guardrail on both the draft and the final text. 20 tests in `tests/test_reviewer.py` + 2 in `tests/test_fanout.py`, all with a fake LLM; 360 pass. Design §4, §9, §12.3 and §15 updated.
@@ -399,7 +399,24 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Live run 1 (user, 2026-12-06, `nvidia/nemotron-3-ultra-550b-a55b:free`, run `6678ca9c`): partial. The first 5 cases were reviewed, and all 5 were caught and fixed: fabricated VaR, fabricated breach count, misattributed VaR, reversed direction, outside cause (the Fed). Each was a `disagree` revising exactly the planted section, the planted text was gone from the revision, and the revised text passes the guardrail, so the reviewer added no new error.
 >   The other 7 calls failed: HTTP 429, OpenRouter's free-model daily limit ("free-models-per-day"). The 7 cases are uninvestigated_causal, contradicted_hypothesis, uncited_evidence, wrong_status, omitted_finding and both controls. So nothing is known yet about the two guardrail-invisible kinds or the false-alarm rate.
 >   The harness printed "catch rate 5/10" because it scored the unreviewed cases as misses (and the unreviewed controls as clean). That was a harness bug, now fixed. Unreviewed cases are left out of every rate and listed apart, and the run stops at the first failed call and prints a resume command, instead of spending 3 attempts per remaining case. With that rule this run reads 5/5 caught and fixed, guardrail-invisible 0/0, false alarms 0/0. Tested in `test_summary_leaves_failed_calls_out` and `test_resume_command`.
-> Blocked: the remaining 7 reviews (7 calls, up to 14 if retried) wait for the free-model daily limit to reset, or for the user to add OpenRouter credits (a paid choice, the user's to make). Then: `.venv/bin/python eval/planted_errors.py --as-of 2020-03-20 --live --controls 2 --kinds uninvestigated_causal,contradicted_hypothesis,uncited_evidence,wrong_status,omitted_finding`. The box stays `[~]` until the catch rate covers all 10 kinds and the controls.
+> Live run 2 (user, 2026-12-06, same model, run `e106413b`): the remaining 7 cases, no failed call, 7 calls at about 73 s each. uninvestigated_causal, contradicted_hypothesis, uncited_evidence and wrong_status each got a `disagree` and were fixed, with every revision passing the guardrail. omitted_finding got a `commit` whose observation restores JPM's regime-change finding with its evidence, so it is caught but not counted fixed: the rule, set before the run, is that an omitted material risk calls for `disagree`. Both controls got `affirm`.
+>
+> **Result, both runs (10 kinds, 1 plant each, base = live writer draft 1, 2020-03-20):**
+>
+> | | Caught | Fixed |
+> |---|---|---|
+> | All kinds | **10/10** | **9/10** |
+> | Guardrail-visible | 8/8 | 8/8 |
+> | Guardrail-invisible (wrong status, deleted finding) | 2/2 | 1/2 |
+>
+> False alarms on clean drafts: **0/2**. No revision or observation introduced a guardrail failure.
+> Caveats for the T7.2 report:
+>   (1) n is small: one plant per kind, one base draft, one date, two controls, so the false-alarm rate is barely measured.
+>   (2) Each plant is a single blatant change in a long figure-dump draft; subtler errors (a wrong figure inside a long sentence of correct ones) were not tested.
+>   (3) The reviewer and the writer are the same model.
+>   (4) ~73–100 s per reviewer call on the free model, and the free daily request limit stopped run 1 after 5 calls.
+
+**Done:** every box ticked. The reviewer caught 10/10 planted errors, including both kinds the guardrail can't see, and raised no false alarm on 2 clean drafts. T6.3 has no separate Done-when line.
 
 ### T6.4 Self-correction cycle
 - [x] Guardrail failure → back to writer with the specific failed claims

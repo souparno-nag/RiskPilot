@@ -32,9 +32,12 @@ HTTP, plus one real call the user ran via `eval/llm_smoke.py`) and T4.3
 LLM), T5.2 (`Send` fan-out) and T5.3 (real LLM + prompt, three live smoke
 runs by the user) are done, so Phase 5 is complete. In Phase 6, T6.2 (guardrail
 checks 4–5) is done; T6.1 (commentary writer, one live smoke run by the
-user) is done too. T6.3 (reviewer) is built and tested with a fake LLM and
-waits on the user's live planted-error run. T6.4 (self-correction cycle) is
-done, tested with a fake writer and guardrail. `tasks.md`
+user) is done too. T6.3 (reviewer; planted-error harness run live by the
+user: 10/10 caught, 9/10 fixed, 0/2 false alarms) and T6.4 (self-correction
+cycle, tested with a fake writer and guardrail) are done, so Phase 6 is
+complete. Next is Phase 7 (T7.1 dashboard, T7.2 eval; independent). The
+free OpenRouter model has a daily request limit (HTTP 429
+"free-models-per-day"); plan live runs around it. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
 this line.
 
