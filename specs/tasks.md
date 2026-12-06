@@ -286,6 +286,17 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 > ⚠️ Hybrid tolerance, not purely relative. A 1% relative band on VaR ≈ 0.02 is ±0.0002 — it rejects every correctly-rounded figure.
 
+### T4.4 LLM provider per use (added 2026-12-06)
+- [~] Provider chosen per use from `.env`: `LLM_PROVIDER` for the pipeline (`openrouter` default, `groq`, `claude-cli`), `JUDGE_PROVIDER` + `JUDGE_MODEL` for the T7.2 judge
+- [ ] Groq: OpenAI-compatible chat completions with the same body, retries and logging as OpenRouter
+- [ ] `claude-cli`: `claude -p --output-format json` with every tool off, run from a fresh empty temp directory, on the subscription login (API-key variables stripped from its environment)
+- [ ] Hosted rule: `RISKPILOT_HOSTED=1` refuses `claude-cli`; the hosted demo never uses the Claude login
+- [ ] Tests with the subprocess and HTTP faked
+- [ ] Requirements, design, `CLAUDE.md` and `.env.example` updated
+- [ ] One real `claude-cli` smoke call (user)
+
+**Done when:** the user's smoke call on `claude-cli` returns a parsed JSON object.
+
 ---
 
 # Phase 5 — The Investigator ⭐
