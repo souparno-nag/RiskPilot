@@ -398,7 +398,8 @@ def judge_pass(cases, pass_name, ids, rd: RunDir, judge, pacer: Pacer, log=print
             prompt = render_judge_prompt(by_id[cid]["expected"], t["final_commentary"])
             v = judge_once(judge, prompt, pacer)
             append_jsonl(rd.judge_path, {**base, **v, "source": "judge"})
-            log(f"  judged {pass_name} {cid} #{k}: {v['score']} ({v['tokens']} tokens)")
+            # No verdict on screen: the owner hand-scores blind after the run.
+            log(f"  judged {pass_name} {cid} #{k} ({v['tokens']} tokens)")
 
 
 # --------------------------------------------------------------------------

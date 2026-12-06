@@ -295,6 +295,9 @@ def test_full_run_produces_every_metric(tmp_path):
     assert len(sheet["hand_scores"]) == 3 and all(s["score"] is None for s in sheet["hand_scores"])
     assert sheet["commit_audit"][0]["observation"] == "NVDA is the only escalated holding."
     assert "deciding point" not in (rd / "hand_scores.yaml").read_text()
+    # Nor on screen: the run log never shows a verdict.
+    judged = [line for line in h.lines if line.strip().startswith("judged")]
+    assert judged and not any(re.search(r"#\d+: [01]\b", line) for line in judged)
 
 
 def test_report_reads_the_filled_sheet(tmp_path):

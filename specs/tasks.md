@@ -501,7 +501,10 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] `eval/run_eval.py` — judge 3× per case, binary rubric
   > Built 2026-12-06: dry run by default; `--live` (pinned claude-cli pipeline, Groq judge 3× with `riskpilot/prompts/judge.txt`), `--ablation`, `--resume`, `--report`. Each judge call ≤ 4,000 tokens (completion cap 1,200, `reasoning_effort: low`), paced under 6,000 tokens per rolling minute. 18 tests in `tests/test_run_eval.py`, every LLM faked. Protocol pre-registered in `eval/README.md` "Running the eval".
 - [~] Hand-score ≥5 cases blind; report judge-human agreement
-  > Sheet built: 6 cases by `random.Random(42)`, written before judging, no verdict on it. Waiting on the live run, then the owner's scores (`--report`).
+  > Sheet built: 6 cases by `random.Random(42)`, written before judging, no verdict on it.
+  > Live run `20261206T092808Z` (user, 2026-12-06): pipeline `claude-cli` (`claude-sonnet-5-5`), judge Groq `openai/gpt-oss-120b`. All 18 cases plus the 11-case ablation pass, all 87 verdicts, no failed call. Judge calls were 910–1,261 tokens each, no 429.
+  > **Not blind for this run:** `run_eval.py` printed every verdict to the console, so the owner saw them before hand-scoring. Fixed in the harness (the log never shows a verdict; tested). For this run, the agreement figure must say it isn't blind, unless someone who hasn't seen the log does the scoring.
+  > Next: the owner fills `eval/runs/20261206T092808Z/hand_scores.yaml`, then `--report 20261206T092808Z`, then the analysis.
 - [~] Report inter-run variance
   > Computed by the harness (mean variance of the 3 verdicts, unanimous share, flipped cases); waiting on the live run.
 - [~] Metrics: anomaly router branch split, escalation rate by trigger path, tool-call efficiency, hypothesis distribution (incl. **inconclusive rate**), mean iterations, cap rate, hypothesis accuracy on known cases, reviewer base rates + catch rate + guardrail correlation
