@@ -83,6 +83,12 @@ class RiskPilotState(TypedDict, total=False):
     correction_failed: Optional[str]  # a correction round's writer call
     # failed: the run ends on the last checked text, flagged
 
+    # whole-run budget (investigator.whole_run_budget_seconds, §17.1)
+    run_deadline: Optional[float]  # clock() reading past which no LLM stage
+    # starts; None = no budget (tests, eval scripts)
+    budget_exhausted: Optional[str]  # set by the LLM stage that found the
+    # budget spent: the run ends; unchecked text never renders
+
     # diagnostics
     errors: Annotated[list[str], operator.add]
 
@@ -122,6 +128,10 @@ class InvestigationState(TypedDict, total=False):
     # starts; set by the investigate wrapper (investigator.timeout_seconds)
     timed_out: Optional[bool]  # the error is the timeout: the result keeps
     # the latest working hypothesis, as on the iteration cap
+    run_deadline: Optional[float]  # the main run's deadline (Send payload);
+    # the wrapper folds it into ``deadline``
+    deadline_reason: Optional[str]  # the timeout message when the run's
+    # budget, not timeout_seconds, set the deadline
 
     # terminal
     result: Optional[InvestigationResult]

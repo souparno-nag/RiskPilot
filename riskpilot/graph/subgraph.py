@@ -217,7 +217,7 @@ def investigator_node(
         return _stop()
     deadline = state.get("deadline")
     if deadline is not None and clock() >= deadline:
-        return _stop(timeout_message(inv.timeout_seconds), timed_out=True)
+        return _stop(state.get("deadline_reason") or timeout_message(inv.timeout_seconds), timed_out=True)
 
     errors: list[str] = []
     response = llm.call(render_prompt(state, max_iterations=max_iterations), stage=STAGE, errors=errors)
@@ -306,6 +306,11 @@ def label_efficiency(evidence: list[ToolCall], trace: list[tuple[str, str]]) -> 
 
 def timeout_message(seconds: float) -> str:
     return f"timed out: the {seconds:g}s per-investigation budget ran out"
+
+
+def budget_message(seconds: float, stage: str) -> str:
+    """The whole-run budget (§17.1) ran out before or during ``stage``."""
+    return f"run budget: the {seconds:g}s whole-run budget ran out at {stage}; remaining LLM stages abandoned"
 
 
 def investigation_result(

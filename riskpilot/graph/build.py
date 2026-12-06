@@ -8,9 +8,11 @@
                                                        └─ zscore ∥ iforest
     → merge_anomalies → select_escalations ─escalation_router─┬─ none ──────────────────┐
                                                               └─ Send ×N → investigate ─┴→ write_commentary
-    → review_commentary → guardrail_check ─correction_router─┬─ passed / cap reached → END
-           ▲                                                └─ failed → write_commentary (again)
+    → review_commentary ─after_review→ guardrail_check ─correction_router─┬─ passed / cap reached → END
+           ▲                                                             └─ failed → write_commentary (again)
            └─ (after_writer: a failed correction call → END)
+    after_writer / after_review also end the run once the whole-run budget
+    (``run_deadline``, §17.1) is spent: no LLM stage starts past it.
 
 ``investigate`` (one per escalated ticker, in parallel) and the commentary
 stages (once, after all of them) run only when `build_graph` is given an
@@ -32,7 +34,9 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import logging
+import time
 from collections import Counter
+from collections.abc import Callable
 from functools import partial
 
 import pandas as pd
@@ -50,7 +54,7 @@ from riskpilot.graph.routers import (
 from riskpilot.graph.state import RiskPilotState
 from riskpilot.graph.subgraph import LLM, build_investigator
 
-__all__ = ["build_graph", "initial_state", "run", "format_result", "main"]
+__all__ = ["budget_seconds", "build_graph", "initial_state", "run", "format_result", "main"]
 
 _DATA_QUALITY_PATHS = {"refetch": "refetch", "proceed": "compute_risk", "abort": "abort_run"}
 
@@ -73,6 +77,8 @@ def build_graph(
     llm: LLM | None = None,
     investigation_log: nodes.InvestigationLogger | None = None,
     review_log: nodes.ReviewLogger | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    progress: nodes.Progress | None = None,
 ):
     """The compiled main graph for ``cfg``.
 
@@ -82,7 +88,10 @@ def build_graph(
     skips the investigation stage. ``investigation_log`` receives every
     finished investigation: real runs pass an `InvestigationLog`, which
     appends to ``eval/investigator_log.jsonl``. ``review_log`` likewise gets
-    every review (`ReviewLog`, ``eval/reviewer_log.jsonl``).
+    every review (`ReviewLog`, ``eval/reviewer_log.jsonl``). ``clock``
+    reads ``run_deadline`` and the investigation deadlines (it must be the
+    clock that set them); ``progress`` gets the LLM stages' live events
+    (`nodes.Progress`).
     Raises ``ValueError`` here, before any fetch, if the VaR levels or vol
     windows in config don't match the `AssetRisk` fields.
     """
@@ -99,13 +108,26 @@ def build_graph(
     g.add_node("merge_anomalies", nodes.merge_anomalies)
     g.add_node("select_escalations", partial(nodes.select_escalations, cfg=cfg))
     if llm is not None:
-        investigator = build_investigator(cfg, llm)
+        investigator = build_investigator(cfg, llm, clock=clock)
         g.add_node(
             "investigate",
-            partial(nodes.investigate, cfg=cfg, investigator=investigator, log=investigation_log),
+            partial(
+                nodes.investigate,
+                cfg=cfg,
+                investigator=investigator,
+                log=investigation_log,
+                clock=clock,
+                progress=progress,
+            ),
         )
-        g.add_node("write_commentary", partial(nodes.write_commentary, cfg=cfg, llm=llm))
-        g.add_node("review_commentary", partial(nodes.review_commentary, cfg=cfg, llm=llm))
+        g.add_node(
+            "write_commentary",
+            partial(nodes.write_commentary, cfg=cfg, llm=llm, clock=clock, progress=progress),
+        )
+        g.add_node(
+            "review_commentary",
+            partial(nodes.review_commentary, cfg=cfg, llm=llm, clock=clock, progress=progress),
+        )
         g.add_node("guardrail_check", partial(nodes.guardrail_check, cfg=cfg, log=review_log))
 
     dq = partial(data_quality_router, cfg=cfg)
@@ -131,7 +153,9 @@ def build_graph(
         g.add_conditional_edges(
             "write_commentary", nodes.after_writer, {"review_commentary": "review_commentary", "end": END}
         )
-        g.add_edge("review_commentary", "guardrail_check")
+        g.add_conditional_edges(
+            "review_commentary", nodes.after_review, {"guardrail_check": "guardrail_check", "end": END}
+        )
         # The self-correction cycle: a failed check goes back to the writer, up to max_corrections.
         g.add_conditional_edges(
             "guardrail_check",
@@ -141,11 +165,14 @@ def build_graph(
     return g.compile()
 
 
-def initial_state(cfg: RiskPilotConfig, as_of: dt.date | None = None) -> RiskPilotState:
+def initial_state(
+    cfg: RiskPilotConfig, as_of: dt.date | None = None, *, run_deadline: float | None = None
+) -> RiskPilotState:
     """The run's inputs (§9), all taken from ``cfg`` so nodes and state agree.
 
     ``as_of`` None means the config's ``as_of``, then today: ``fetch_data``
-    resolves it and writes the date back to state.
+    resolves it and writes the date back to state. ``run_deadline`` is the
+    clock reading past which no LLM stage starts (§17.1); None, no budget.
     """
     return {
         "tickers": list(cfg.portfolio_tickers),
@@ -155,8 +182,14 @@ def initial_state(cfg: RiskPilotConfig, as_of: dt.date | None = None) -> RiskPil
         "anomalies": [],
         "investigations": [],
         "correction_attempts": 0,
+        "run_deadline": run_deadline,
         "errors": [],
     }
+
+
+def budget_seconds(cfg: RiskPilotConfig) -> float:
+    """The whole-run budget from config (``investigator.whole_run_budget_seconds``)."""
+    return float(cfg.thresholds.investigator.whole_run_budget_seconds)
 
 
 def run(
@@ -167,12 +200,18 @@ def run(
     llm: LLM | None = None,
     investigation_log: nodes.InvestigationLogger | None = None,
     review_log: nodes.ReviewLogger | None = None,
+    budget: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> RiskPilotState:
-    """Build the graph and invoke it once; returns the final state."""
+    """Build the graph and invoke it once; returns the final state.
+
+    ``budget`` seconds (normally `budget_seconds`) sets ``run_deadline`` from
+    now; None runs without one."""
     graph = build_graph(
-        cfg, fetch=fetch, llm=llm, investigation_log=investigation_log, review_log=review_log
+        cfg, fetch=fetch, llm=llm, investigation_log=investigation_log, review_log=review_log, clock=clock
     )
-    return graph.invoke(initial_state(cfg, as_of))
+    deadline = None if budget is None else clock() + budget
+    return graph.invoke(initial_state(cfg, as_of, run_deadline=deadline))
 
 
 # --------------------------------------------------------------------------

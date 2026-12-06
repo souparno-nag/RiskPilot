@@ -30,7 +30,7 @@ from riskpilot.core import anomaly, backtest, escalation, risk
 from riskpilot.core import returns as core_returns
 from riskpilot.graph.routers import frozen_holdings, missing_holdings
 from riskpilot.graph.state import InvestigationState, RiskPilotState
-from riskpilot.graph.subgraph import investigation_result, timeout_message
+from riskpilot.graph.subgraph import budget_message, investigation_result, timeout_message
 from riskpilot.models import InvestigationResult, MarketPanel
 
 logger = logging.getLogger(__name__)
@@ -56,8 +56,31 @@ __all__ = [
     "after_writer",
     "ReviewLogger",
     "review_commentary",
+    "after_review",
     "guardrail_check",
+    "Progress",
+    "budget_spent",
 ]
+
+Progress = Callable[[dict], None]
+"""``progress(event)``: live progress for the dashboard (§17.1). Events are
+plain dicts with a ``"stage"`` key; see `investigate`, `write_commentary`
+and `review_commentary`. Must not raise; errors in it are logged and ignored."""
+
+
+def _report(progress: Progress | None, **event: Any) -> None:
+    if progress is None:
+        return
+    try:
+        progress(event)
+    except Exception:  # progress display must never fail a run
+        logger.exception("progress callback failed")
+
+
+def budget_spent(state: RiskPilotState, clock: Callable[[], float] = time.monotonic) -> bool:
+    """Is the run's whole-run budget (``run_deadline``) spent? False without one."""
+    deadline = state.get("run_deadline")
+    return deadline is not None and clock() >= deadline
 
 BACKTEST_CONFIDENCE = 0.95  # the backtest runs at 95% (§10.3, `BacktestResult.confidence`)
 
@@ -287,6 +310,7 @@ def investigate(
     investigator: Any,
     log: InvestigationLogger | None = None,
     clock: Callable[[], float] = time.monotonic,
+    progress: Progress | None = None,
 ) -> dict:
     """Run one investigation and return ``{"investigations": [result]}``, nothing else.
 
@@ -303,7 +327,13 @@ def investigate(
     too, for a call that hangs. Either way the result is
     ``terminated_by="error"`` and keeps the evidence gathered so far and the
     latest working hypothesis, as on the iteration cap. The abandoned thread
-    ends at its next deadline check.
+    ends at its next deadline check. The run's whole-run budget
+    (``run_deadline`` in the payload, §17.1) caps the deadline too, with its
+    own message.
+
+    ``progress`` gets ``{"stage": "investigate", "ticker", "tools",
+    "max_tools", "hypothesis", "confidence"}`` after each subgraph step and
+    ``{..., "done": True, "result": result}`` at the end.
 
     A failure inside the subgraph, including hitting ``recursion_limit``,
     becomes a ``terminated_by="error"`` result for this ticker only: the
@@ -311,9 +341,15 @@ def investigate(
     ``log`` (``eval/investigator_log.jsonl`` in real runs).
     """
     ticker = payload["ticker"]
-    timeout = cfg.thresholds.investigator.timeout_seconds
+    inv = cfg.thresholds.investigator
+    timeout = inv.timeout_seconds
     start = clock()
-    run_state = {**payload, "deadline": start + timeout}
+    deadline, reason = start + timeout, timeout_message(timeout)
+    run_deadline = payload.get("run_deadline")
+    if run_deadline is not None and run_deadline < deadline:
+        deadline, reason = run_deadline, budget_message(inv.whole_run_budget_seconds, f"investigating {ticker}")
+    run_state = {**payload, "deadline": deadline, "deadline_reason": reason}
+    wait = max(deadline - start, 0.0)
     latest: dict[str, Any] = {"state": run_state}
     outcome: dict[str, Any] = {}
     done = threading.Event()
@@ -326,6 +362,15 @@ def investigate(
                 stream_mode="values",
             ):
                 latest["state"] = state
+                _report(
+                    progress,
+                    stage="investigate",
+                    ticker=ticker,
+                    tools=len(state.get("evidence") or []),
+                    max_tools=inv.max_iterations,
+                    hypothesis=state.get("working_hypothesis"),
+                    confidence=state.get("working_confidence"),
+                )
             outcome["final"] = latest["state"]
         except BaseException as e:  # reported by the waiting side
             outcome["error"] = e
@@ -333,9 +378,9 @@ def investigate(
             done.set()
 
     threading.Thread(target=work, name=f"investigate-{ticker}", daemon=True).start()
-    if not done.wait(timeout):
-        final = {**latest["state"], "error": timeout_message(timeout), "timed_out": True}
-        logger.warning("investigation of %s timed out after %ss", ticker, timeout)
+    if not done.wait(wait):
+        final = {**latest["state"], "error": reason, "timed_out": True}
+        logger.warning("investigation of %s timed out after %.0fs", ticker, wait)
         result = investigation_result(final, cfg)
     elif "error" in outcome:
         e = outcome["error"]
@@ -350,6 +395,7 @@ def investigate(
 
     if log is not None:
         log(payload, result, hypothesis_trace=final.get("hypothesis_trace"), elapsed_s=clock() - start)
+    _report(progress, stage="investigate", ticker=ticker, done=True, result=result, elapsed_s=clock() - start)
     return {"investigations": [result]}
 
 
@@ -358,7 +404,13 @@ def investigate(
 # --------------------------------------------------------------------------
 
 
-def write_commentary(state: RiskPilotState, cfg: RiskPilotConfig, llm: Any) -> dict:
+def write_commentary(
+    state: RiskPilotState,
+    cfg: RiskPilotConfig,
+    llm: Any,
+    clock: Callable[[], float] = time.monotonic,
+    progress: Progress | None = None,
+) -> dict:
     """Draft the commentary (§12.2) from the run's results: ``{"draft", "errors"}``.
 
     Runs once after every investigation (or straight after
@@ -376,12 +428,27 @@ def write_commentary(state: RiskPilotState, cfg: RiskPilotConfig, llm: Any) -> d
     the node sets ``correction_failed`` and leaves ``draft``, ``review``,
     ``final_commentary`` and ``guardrail`` as they were, so the run ends on
     the last checked text, flagged, instead of losing it.
+
+    **Budget** (§17.1). Past ``run_deadline`` no call is made: the node sets
+    ``budget_exhausted`` and the run ends. Before a first draft that means no
+    commentary; in a correction round the last checked text stands, flagged,
+    as when a correction call fails.
     """
     th = cfg.thresholds
     report = state.get("guardrail")
+    correcting = report is not None and not report.passed and bool(state.get("final_commentary"))
+    if budget_spent(state, clock):
+        stage = "the correction round" if correcting else "the commentary writer"
+        msg = budget_message(th.investigator.whole_run_budget_seconds, stage)
+        return {"budget_exhausted": msg, "errors": [msg]}
+    _report(
+        progress,
+        stage="write_commentary",
+        attempt=state.get("correction_attempts", 0) + 1 if correcting else 0,
+    )
     correction = None
     update: dict[str, Any] = {}
-    if report is not None and not report.passed and state.get("final_commentary"):
+    if correcting:
         attempt = state.get("correction_attempts", 0) + 1
         correction = commentary.correction_from(
             report,
@@ -408,8 +475,9 @@ def write_commentary(state: RiskPilotState, cfg: RiskPilotConfig, llm: Any) -> d
 
 def after_writer(state: RiskPilotState) -> str:
     """The edge after ``write_commentary``: END if a correction round's
-    writer call failed (the last checked text stands), else the reviewer."""
-    return "end" if state.get("correction_failed") else "review_commentary"
+    writer call failed (the last checked text stands) or the run budget is
+    spent, else the reviewer."""
+    return "end" if state.get("correction_failed") or state.get("budget_exhausted") else "review_commentary"
 
 
 def _writer_data(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
@@ -423,18 +491,36 @@ def _writer_data(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
     )
 
 
-def review_commentary(state: RiskPilotState, cfg: RiskPilotConfig, llm: Any) -> dict:
+def review_commentary(
+    state: RiskPilotState,
+    cfg: RiskPilotConfig,
+    llm: Any,
+    clock: Callable[[], float] = time.monotonic,
+    progress: Progress | None = None,
+) -> dict:
     """Review the draft against the same DATA block (§12.3): ``{"review", "errors"}``.
 
     No draft (the writer failed), no review. A failed reviewer call leaves
-    ``review`` None and the draft renders unchanged.
+    ``review`` None and the draft renders unchanged. Past ``run_deadline``
+    no call is made: ``budget_exhausted`` is set and `after_review` ends the
+    run, so an unreviewed, unchecked draft never becomes the final text.
     """
     draft = state.get("draft")
     if draft is None:
         return {"review": None}
+    if budget_spent(state, clock):
+        msg = budget_message(cfg.thresholds.investigator.whole_run_budget_seconds, "the reviewer")
+        return {"budget_exhausted": msg, "errors": [msg]}
+    _report(progress, stage="review_commentary")
     errors: list[str] = []
     review = reviewer.review_draft(llm, _writer_data(state, cfg), draft, errors=errors)
     return {"review": review, "errors": errors}
+
+
+def after_review(state: RiskPilotState) -> str:
+    """The edge after ``review_commentary``: END when the budget ran out
+    there (the draft was never reviewed), else the guardrail."""
+    return "end" if state.get("budget_exhausted") else "guardrail_check"
 
 
 ReviewLogger = Callable[..., None]

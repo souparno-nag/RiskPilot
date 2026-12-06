@@ -180,6 +180,7 @@ def investigation_payload(
         "backtest": state["backtest"],
         "peers": list(inv.peer_map.get(escalation.ticker, ())),
         "benchmark": inv.benchmark_ticker,
+        "run_deadline": state.get("run_deadline"),  # read by the investigate wrapper
         "evidence": [],
         "iteration": 0,
         "called_signatures": [],

@@ -113,6 +113,7 @@ __all__ = [
     "LLMClient",
     "LLMResponse",
     "Provider",
+    "is_hosted",
     "load_api_key",
     "load_model",
     "usage_by_stage",
@@ -225,6 +226,13 @@ def _setting(name: str, env_file: Path | str | None) -> str | None:
 
 def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_hosted(env_file: Path | str | None = DEFAULT_ENV_FILE) -> bool:
+    """``RISKPILOT_HOSTED`` is set (environment, else ``.env``): a deployment
+    other people reach. The client then refuses claude-cli; the dashboard
+    makes no LLM call at all (§13)."""
+    return _truthy(_setting(HOSTED_VAR, env_file))
 
 
 def load_provider(role: str = "pipeline", env_file: Path | str | None = DEFAULT_ENV_FILE) -> str | None:
