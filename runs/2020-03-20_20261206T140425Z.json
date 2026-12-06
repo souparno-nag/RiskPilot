@@ -1,0 +1,908 @@
+{
+ "as_of": "2020-03-20",
+ "budget_exhausted": null,
+ "correction_attempts": 1,
+ "correction_failed": null,
+ "draft": {
+  "completion_tokens": 816,
+  "model": "claude-sonnet-5-5",
+  "per_asset": {
+   "AAPL": "AAPL 20-day volatility is 101.77%, and it rose by +70.35%. VaR has understated losses: 39 breaches against 25.2 expected. Excess kurtosis of 7.973 means fat tails, so the parametric VaR is the less reliable estimate.",
+   "JPM": "JPM 20-day volatility is 121.39%, and it rose by +101.53%, the largest rise among the holdings. VaR has understated losses: 39 breaches against 25.2 expected. Excess kurtosis of 25.31 means very fat tails, so the parametric VaR is the less reliable estimate. The investigation concluded with medium confidence that the move is market-wide, with 20-day peer correlation at 0.9391 against a baseline of 0.785.",
+   "MSFT": "MSFT 20-day volatility is 108.33%, and it rose by +79.03%. VaR has understated losses: 42 breaches against 25.2 expected. The investigation concluded with high confidence that the move is market-wide. Benchmark volatility on 2020-03-16 was 78.30% against 102.12% for MSFT, and 20-day peer correlation was 0.936 against a baseline of 0.578, consistent with a market-wide move.",
+   "NVDA": "NVDA carries the highest 95% VaR in the book at 4.83%, and its 20-day volatility rose by +76.21%. VaR has understated losses: 39 breaches against 25.2 expected. The investigation concluded with medium confidence that the move is market-wide. Peer correlation was 0.9008, and the data integrity check found 0 gaps and 0 repeated prices.",
+   "XOM": "XOM 95% VaR is 2.56% and its 20-day volatility rose by +65.53%. VaR has understated losses: 44 breaches against 25.2 expected, the most of any holding. Excess kurtosis of 13.59 means fat tails, so the parametric VaR is the less reliable estimate."
+  },
+  "portfolio_summary": "Portfolio 95% VaR is 3.28% and volatility is 30.66%, with volatility having risen by +8.40%. Diversification is doing little, with a diversification benefit of 0.02% and mean pairwise correlation at 0.6515. Mean pairwise correlation rose, in line with the fall in diversification benefit. Every holding's backtest is miscalibrated, so VaR has understated losses across the book.",
+  "prompt_tokens": 9504
+ },
+ "elapsed_s": 76.17591263599752,
+ "errors": [
+  "commentary: kept a draft with problems: the MSFT section quotes 7 figures: keep at most 6, the ones that matter, and say what they mean; the JPM section has 5 sentences: write 2\u20134; the JPM section quotes 7 figures: keep at most 6, the ones that matter, and say what they mean",
+  "commentary: kept a draft with problems: the MSFT section quotes 8 figures: keep at most 6, the ones that matter, and say what they mean; the NVDA section quotes 7 figures: keep at most 6, the ones that matter, and say what they mean; the JPM section quotes 7 figures: keep at most 6, the ones that matter, and say what they mean"
+ ],
+ "escalated_tickers": [
+  "NVDA",
+  "JPM",
+  "MSFT"
+ ],
+ "final_commentary": {
+  "AAPL": "AAPL 20-day volatility is 101.77%, and it rose by +70.35%. VaR has understated losses: 39 breaches against 25.2 expected. Excess kurtosis of 7.973 means fat tails, so the parametric VaR is the less reliable estimate.",
+  "JPM": "JPM 20-day volatility is 121.39%, and it rose by +101.53%, the largest rise among the holdings. VaR has understated losses: 39 breaches against 25.2 expected. Excess kurtosis of 25.31 means very fat tails, so the parametric VaR is the less reliable estimate. The investigation concluded with medium confidence that the move is market-wide, with 20-day peer correlation at 0.9391 against a baseline of 0.785.",
+  "MSFT": "MSFT 20-day volatility is 108.33%, and it rose by +79.03%. VaR has understated losses: 42 breaches against 25.2 expected. The investigation concluded with high confidence that the move is market-wide. Benchmark volatility on 2020-03-16 was 78.30% against 102.12% for MSFT, and 20-day peer correlation was 0.936 against a baseline of 0.578, consistent with a market-wide move.",
+  "NVDA": "NVDA carries the highest 95% VaR in the book at 4.83%, and its 20-day volatility rose by +76.21%. VaR has understated losses: 39 breaches against 25.2 expected. The investigation concluded with medium confidence that the move is market-wide. Peer correlation was 0.9008, and the data integrity check found 0 gaps and 0 repeated prices.",
+  "XOM": "XOM 95% VaR is 2.56% and its 20-day volatility rose by +65.53%. VaR has understated losses: 44 breaches against 25.2 expected, the most of any holding. Excess kurtosis of 13.59 means fat tails, so the parametric VaR is the less reliable estimate.",
+  "added_observation": "The VaR breaches are not independent for MSFT, NVDA, JPM and XOM (Christoffersen p-values 0.01771, 0.02932, 0.007637 and 0.002366), which means the breaches are clustered rather than scattered. AAPL is the exception, with breaches_independent true and a Christoffersen p-value of 0.07431.",
+  "portfolio_summary": "Portfolio 95% VaR is 3.28% and volatility is 30.66%, with volatility having risen by +8.40%. Diversification is doing little, with a diversification benefit of 0.02% and mean pairwise correlation at 0.6515. Mean pairwise correlation rose, in line with the fall in diversification benefit. Every holding's backtest is miscalibrated, so VaR has understated losses across the book."
+ },
+ "guardrail": {
+  "claims": [
+   {
+    "asset": null,
+    "matched_field": "portfolio.portfolio_var_95",
+    "metric": "portfolio_var_95",
+    "note": null,
+    "parsed_value": 0.032799999999999996,
+    "sentence": "Portfolio 95% VaR is 3.28% and volatility is 30.66%, with volatility having risen by +8.40%.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": null,
+    "matched_field": "portfolio.portfolio_vol",
+    "metric": "portfolio_vol",
+    "note": null,
+    "parsed_value": 0.3066,
+    "sentence": "Portfolio 95% VaR is 3.28% and volatility is 30.66%, with volatility having risen by +8.40%.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": null,
+    "matched_field": "portfolio.change.portfolio_vol",
+    "metric": "change.portfolio_vol",
+    "note": null,
+    "parsed_value": 0.084,
+    "sentence": "Portfolio 95% VaR is 3.28% and volatility is 30.66%, with volatility having risen by +8.40%.",
+    "stated_direction": "up",
+    "status": "verified"
+   },
+   {
+    "asset": null,
+    "matched_field": "portfolio.diversification_benefit",
+    "metric": "diversification_benefit",
+    "note": null,
+    "parsed_value": 0.0002,
+    "sentence": "Diversification is doing little, with a diversification benefit of 0.02% and mean pairwise correlation at 0.6515.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": null,
+    "matched_field": "portfolio.mean_pairwise_corr",
+    "metric": "mean_pairwise_corr",
+    "note": null,
+    "parsed_value": 0.6515,
+    "sentence": "Diversification is doing little, with a diversification benefit of 0.02% and mean pairwise correlation at 0.6515.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": null,
+    "matched_field": "portfolio.change.mean_pairwise_corr",
+    "metric": "mean_pairwise_corr",
+    "note": null,
+    "parsed_value": null,
+    "sentence": "Mean pairwise correlation rose, in line with the fall in diversification benefit.",
+    "stated_direction": "up",
+    "status": "verified"
+   },
+   {
+    "asset": null,
+    "matched_field": "portfolio.change.diversification_benefit",
+    "metric": "diversification_benefit",
+    "note": null,
+    "parsed_value": null,
+    "sentence": "Mean pairwise correlation rose, in line with the fall in diversification benefit.",
+    "stated_direction": "down",
+    "status": "verified"
+   },
+   {
+    "asset": null,
+    "matched_field": null,
+    "metric": null,
+    "note": "relational claim: every side names data",
+    "parsed_value": null,
+    "sentence": "Mean pairwise correlation rose, in line with the fall in diversification benefit.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "AAPL",
+    "matched_field": "AAPL.vol_20d",
+    "metric": "vol_20d",
+    "note": null,
+    "parsed_value": 1.0177,
+    "sentence": "AAPL 20-day volatility is 101.77%, and it rose by +70.35%.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "AAPL",
+    "matched_field": "AAPL.change.vol_20d",
+    "metric": "change.vol_20d",
+    "note": null,
+    "parsed_value": 0.7034999999999999,
+    "sentence": "AAPL 20-day volatility is 101.77%, and it rose by +70.35%.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "AAPL",
+    "matched_field": "AAPL.backtest.n_breaches",
+    "metric": "n_breaches",
+    "note": null,
+    "parsed_value": 39.0,
+    "sentence": "VaR has understated losses: 39 breaches against 25.2 expected.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "AAPL",
+    "matched_field": "AAPL.backtest.expected_breaches",
+    "metric": "expected_breaches",
+    "note": null,
+    "parsed_value": 25.2,
+    "sentence": "VaR has understated losses: 39 breaches against 25.2 expected.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "AAPL",
+    "matched_field": "AAPL.excess_kurtosis",
+    "metric": "excess_kurtosis",
+    "note": null,
+    "parsed_value": 7.973,
+    "sentence": "Excess kurtosis of 7.973 means fat tails, so the parametric VaR is the less reliable estimate.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.vol_20d",
+    "metric": "vol_20d",
+    "note": null,
+    "parsed_value": 1.0833,
+    "sentence": "MSFT 20-day volatility is 108.33%, and it rose by +79.03%.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.change.vol_20d",
+    "metric": "change.vol_20d",
+    "note": null,
+    "parsed_value": 0.7903,
+    "sentence": "MSFT 20-day volatility is 108.33%, and it rose by +79.03%.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.backtest.n_breaches",
+    "metric": "n_breaches",
+    "note": null,
+    "parsed_value": 42.0,
+    "sentence": "VaR has understated losses: 42 breaches against 25.2 expected.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.backtest.expected_breaches",
+    "metric": "expected_breaches",
+    "note": null,
+    "parsed_value": 25.2,
+    "sentence": "VaR has understated losses: 42 breaches against 25.2 expected.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.investigation.hypothesis",
+    "metric": null,
+    "note": "market_wide, as MSFT's investigation found, citing its evidence",
+    "parsed_value": null,
+    "sentence": "The investigation concluded with high confidence that the move is market-wide.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.change.vol_20d",
+    "metric": "change.vol_20d",
+    "note": null,
+    "parsed_value": 0.7829999999999999,
+    "sentence": "Benchmark volatility on 2020-03-16 was 78.30% against 102.12% for MSFT, and 20-day peer correlation was 0.936 against a baseline of 0.578, consistent with a market-wide move.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.anomalies[2020-03-16/zscore/vol_20d].value",
+    "metric": "anomaly.vol_20d",
+    "note": null,
+    "parsed_value": 1.0212,
+    "sentence": "Benchmark volatility on 2020-03-16 was 78.30% against 102.12% for MSFT, and 20-day peer correlation was 0.936 against a baseline of 0.578, consistent with a market-wide move.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.evidence[1].check_peer_correlation.corr_current",
+    "metric": "correlation",
+    "note": null,
+    "parsed_value": 0.936,
+    "sentence": "Benchmark volatility on 2020-03-16 was 78.30% against 102.12% for MSFT, and 20-day peer correlation was 0.936 against a baseline of 0.578, consistent with a market-wide move.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.evidence[1].check_peer_correlation.corr_baseline",
+    "metric": "correlation",
+    "note": null,
+    "parsed_value": 0.578,
+    "sentence": "Benchmark volatility on 2020-03-16 was 78.30% against 102.12% for MSFT, and 20-day peer correlation was 0.936 against a baseline of 0.578, consistent with a market-wide move.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "MSFT",
+    "matched_field": "MSFT.investigation.hypothesis",
+    "metric": null,
+    "note": "market_wide, as MSFT's investigation found, citing its evidence",
+    "parsed_value": null,
+    "sentence": "Benchmark volatility on 2020-03-16 was 78.30% against 102.12% for MSFT, and 20-day peer correlation was 0.936 against a baseline of 0.578, consistent with a market-wide move.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "NVDA",
+    "matched_field": "NVDA.var_95",
+    "metric": "var_95",
+    "note": null,
+    "parsed_value": 0.0483,
+    "sentence": "NVDA carries the highest 95% VaR in the book at 4.83%, and its 20-day volatility rose by +76.21%.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "NVDA",
+    "matched_field": "NVDA.change.vol_20d",
+    "metric": "change.vol_20d",
+    "note": null,
+    "parsed_value": 0.7620999999999999,
+    "sentence": "NVDA carries the highest 95% VaR in the book at 4.83%, and its 20-day volatility rose by +76.21%.",
+    "stated_direction": "up",
+    "status": "verified"
+   },
+   {
+    "asset": "NVDA",
+    "matched_field": "NVDA.backtest.n_breaches",
+    "metric": "n_breaches",
+    "note": null,
+    "parsed_value": 39.0,
+    "sentence": "VaR has understated losses: 39 breaches against 25.2 expected.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "NVDA",
+    "matched_field": "NVDA.backtest.expected_breaches",
+    "metric": "expected_breaches",
+    "note": null,
+    "parsed_value": 25.2,
+    "sentence": "VaR has understated losses: 39 breaches against 25.2 expected.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "NVDA",
+    "matched_field": "NVDA.investigation.hypothesis",
+    "metric": null,
+    "note": "market_wide, as NVDA's investigation found, citing its evidence",
+    "parsed_value": null,
+    "sentence": "The investigation concluded with medium confidence that the move is market-wide.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "NVDA",
+    "matched_field": "NVDA.evidence[1].check_peer_correlation.corr_current",
+    "metric": "correlation",
+    "note": null,
+    "parsed_value": 0.9008,
+    "sentence": "Peer correlation was 0.9008, and the data integrity check found 0 gaps and 0 repeated prices.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "NVDA",
+    "matched_field": "NVDA.evidence[3].check_data_integrity.gaps",
+    "metric": "correlation",
+    "note": null,
+    "parsed_value": 0.0,
+    "sentence": "Peer correlation was 0.9008, and the data integrity check found 0 gaps and 0 repeated prices.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "NVDA",
+    "matched_field": "NVDA.evidence[3].check_data_integrity.gaps",
+    "metric": "correlation",
+    "note": null,
+    "parsed_value": 0.0,
+    "sentence": "Peer correlation was 0.9008, and the data integrity check found 0 gaps and 0 repeated prices.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "JPM",
+    "matched_field": "JPM.anomalies[2020-03-20/zscore/vol_20d].value",
+    "metric": "anomaly.vol_20d",
+    "note": null,
+    "parsed_value": 1.2139,
+    "sentence": "JPM 20-day volatility is 121.39%, and it rose by +101.53%, the largest rise among the holdings.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "JPM",
+    "matched_field": "JPM.change.vol_20d",
+    "metric": "change.vol_20d",
+    "note": null,
+    "parsed_value": 1.0153,
+    "sentence": "JPM 20-day volatility is 121.39%, and it rose by +101.53%, the largest rise among the holdings.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "JPM",
+    "matched_field": "JPM.backtest.n_breaches",
+    "metric": "n_breaches",
+    "note": null,
+    "parsed_value": 39.0,
+    "sentence": "VaR has understated losses: 39 breaches against 25.2 expected.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "JPM",
+    "matched_field": "JPM.backtest.expected_breaches",
+    "metric": "expected_breaches",
+    "note": null,
+    "parsed_value": 25.2,
+    "sentence": "VaR has understated losses: 39 breaches against 25.2 expected.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "JPM",
+    "matched_field": "JPM.excess_kurtosis",
+    "metric": "excess_kurtosis",
+    "note": null,
+    "parsed_value": 25.31,
+    "sentence": "Excess kurtosis of 25.31 means very fat tails, so the parametric VaR is the less reliable estimate.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "JPM",
+    "matched_field": "JPM.evidence[1].check_peer_correlation.corr_current",
+    "metric": "correlation",
+    "note": null,
+    "parsed_value": 0.9391,
+    "sentence": "The investigation concluded with medium confidence that the move is market-wide, with 20-day peer correlation at 0.9391 against a baseline of 0.785.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "JPM",
+    "matched_field": "JPM.evidence[1].check_peer_correlation.corr_baseline",
+    "metric": "correlation",
+    "note": null,
+    "parsed_value": 0.785,
+    "sentence": "The investigation concluded with medium confidence that the move is market-wide, with 20-day peer correlation at 0.9391 against a baseline of 0.785.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "JPM",
+    "matched_field": "JPM.investigation.hypothesis",
+    "metric": null,
+    "note": "market_wide, as JPM's investigation found, citing its evidence",
+    "parsed_value": null,
+    "sentence": "The investigation concluded with medium confidence that the move is market-wide, with 20-day peer correlation at 0.9391 against a baseline of 0.785.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "XOM",
+    "matched_field": "XOM.var_95",
+    "metric": "var_95",
+    "note": null,
+    "parsed_value": 0.0256,
+    "sentence": "XOM 95% VaR is 2.56% and its 20-day volatility rose by +65.53%.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "XOM",
+    "matched_field": "XOM.change.vol_20d",
+    "metric": "change.vol_20d",
+    "note": null,
+    "parsed_value": 0.6553,
+    "sentence": "XOM 95% VaR is 2.56% and its 20-day volatility rose by +65.53%.",
+    "stated_direction": "up",
+    "status": "verified"
+   },
+   {
+    "asset": "XOM",
+    "matched_field": "XOM.backtest.n_breaches",
+    "metric": "n_breaches",
+    "note": null,
+    "parsed_value": 44.0,
+    "sentence": "VaR has understated losses: 44 breaches against 25.2 expected, the most of any holding.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "XOM",
+    "matched_field": "XOM.backtest.expected_breaches",
+    "metric": "expected_breaches",
+    "note": null,
+    "parsed_value": 25.2,
+    "sentence": "VaR has understated losses: 44 breaches against 25.2 expected, the most of any holding.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "XOM",
+    "matched_field": "XOM.excess_kurtosis",
+    "metric": "excess_kurtosis",
+    "note": null,
+    "parsed_value": 13.59,
+    "sentence": "Excess kurtosis of 13.59 means fat tails, so the parametric VaR is the less reliable estimate.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "XOM",
+    "matched_field": "XOM.backtest.p_value_uc",
+    "metric": "p_value_uc",
+    "note": null,
+    "parsed_value": 0.01771,
+    "sentence": "The VaR breaches are not independent for MSFT, NVDA, JPM and XOM (Christoffersen p-values 0.01771, 0.02932, 0.007637 and 0.002366), which means the breaches are clustered rather than scattered.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "XOM",
+    "matched_field": "XOM.backtest.p_value_uc",
+    "metric": "p_value_uc",
+    "note": null,
+    "parsed_value": 0.02932,
+    "sentence": "The VaR breaches are not independent for MSFT, NVDA, JPM and XOM (Christoffersen p-values 0.01771, 0.02932, 0.007637 and 0.002366), which means the breaches are clustered rather than scattered.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "XOM",
+    "matched_field": "XOM.backtest.p_value_uc",
+    "metric": "p_value_uc",
+    "note": null,
+    "parsed_value": 0.007637,
+    "sentence": "The VaR breaches are not independent for MSFT, NVDA, JPM and XOM (Christoffersen p-values 0.01771, 0.02932, 0.007637 and 0.002366), which means the breaches are clustered rather than scattered.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "XOM",
+    "matched_field": "XOM.backtest.p_value_ind",
+    "metric": "p_value_ind",
+    "note": null,
+    "parsed_value": 0.002366,
+    "sentence": "The VaR breaches are not independent for MSFT, NVDA, JPM and XOM (Christoffersen p-values 0.01771, 0.02932, 0.007637 and 0.002366), which means the breaches are clustered rather than scattered.",
+    "stated_direction": null,
+    "status": "verified"
+   },
+   {
+    "asset": "AAPL",
+    "matched_field": "AAPL.backtest.p_value_ind",
+    "metric": "p_value_ind",
+    "note": null,
+    "parsed_value": 0.07431,
+    "sentence": "AAPL is the exception, with breaches_independent true and a Christoffersen p-value of 0.07431.",
+    "stated_direction": null,
+    "status": "verified"
+   }
+  ],
+  "n_uncited_evidence": 0,
+  "n_unsupported_causal": 0,
+  "n_unverified_number": 0,
+  "n_verified": 49,
+  "n_wrong_asset": 0,
+  "n_wrong_direction": 0,
+  "passed": true
+ },
+ "investigations": [
+  {
+   "confidence": "medium",
+   "evidence_chain": [
+    {
+     "args": {
+      "date": "2020-03-16",
+      "ticker": "NVDA"
+     },
+     "changed_hypothesis": true,
+     "error": null,
+     "result_summary": "On 2020-03-16, NVDA 20-day vol 119.3% vs SPY 78.3% (ratio 1.52). SPY vol IS elevated: 78.3% vs baseline 10.2%. Same-day returns: NVDA -20.4%, SPY -11.6%.",
+     "result_values": {
+      "benchmark": "SPY",
+      "benchmark_baseline_vol": 0.10211283119898523,
+      "benchmark_elevated": true,
+      "benchmark_return": -0.11588663295292854,
+      "benchmark_vol": 0.782976060655582,
+      "date": "2020-03-16",
+      "ratio": 1.5240746564213368,
+      "ticker_return": -0.20397920322282212,
+      "ticker_vol": 1.193313970629788
+     },
+     "tool": "compare_to_benchmark"
+    },
+    {
+     "args": {
+      "ticker": "NVDA",
+      "window": 20
+     },
+     "changed_hypothesis": true,
+     "error": null,
+     "result_summary": "NVDA mean 20-day correlation with AMD, INTC, AVGO to 2020-03-20: 0.90 vs 0.61 over the prior year (delta +0.29); no breakdown.",
+     "result_values": {
+      "breakdown": false,
+      "corr_baseline": 0.6148691314331612,
+      "corr_baseline_by_peer": [
+       0.6204093979021408,
+       0.6173614236135629,
+       0.6068365727837799
+      ],
+      "corr_current": 0.9008422150682182,
+      "corr_current_by_peer": [
+       0.91649652103464,
+       0.9107506245066975,
+       0.875279499663317
+      ],
+      "delta": 0.2859730836350569,
+      "end_date": "2020-03-20",
+      "peers_missing": [],
+      "peers_used": [
+       "AMD",
+       "INTC",
+       "AVGO"
+      ],
+      "window": 20
+     },
+     "tool": "check_peer_correlation"
+    },
+    {
+     "args": {
+      "date": "2020-03-16",
+      "ticker": "NVDA"
+     },
+     "changed_hypothesis": false,
+     "error": null,
+     "result_summary": "NVDA vol on 2020-03-16: 10d 150.2% (4.29x baseline), 20d 119.3% (3.54x baseline), 60d 75.1% (1.80x baseline). Elevated (\u22651.5x) at every window.",
+     "result_values": {
+      "baseline_10d": 0.3499070134882748,
+      "baseline_20d": 0.33739605082934876,
+      "baseline_60d": 0.4172867433402613,
+      "date": "2020-03-16",
+      "ratio_10d": 4.292344519576692,
+      "ratio_20d": 3.5368344344769853,
+      "ratio_60d": 1.8002461903721396,
+      "survives_all": true,
+      "vol_10d": 1.5019214517078439,
+      "vol_20d": 1.193313970629788,
+      "vol_60d": 0.7512188699911022
+     },
+     "tool": "recompute_vol"
+    },
+    {
+     "args": {
+      "date": "2020-03-16",
+      "ticker": "NVDA"
+     },
+     "changed_hypothesis": false,
+     "error": null,
+     "result_summary": "NVDA data 2020-03-02 to 2020-03-20 (15 sessions around 2020-03-16): 0 gap(s), 0 zero-volume day(s), 0 repeated close(s); no integrity problems found.",
+     "result_values": {
+      "date": "2020-03-16",
+      "gap_dates": [],
+      "gaps": 0,
+      "n_sessions": 15,
+      "repeated_price_dates": [],
+      "repeated_prices": 0,
+      "span_end": "2020-03-20",
+      "span_start": "2020-03-02",
+      "suspect": false,
+      "zero_volume_dates": [],
+      "zero_volume_days": 0
+     },
+     "tool": "check_data_integrity"
+    }
+   ],
+   "hypothesis": "market_wide",
+   "model": "claude-sonnet-5-5",
+   "n_iterations": 4,
+   "reasoning": "The market itself was in a high-volatility state. SPY 20-day vol was 78.3% against a 10.2% baseline, and SPY fell 11.6% on 2020-03-16, the same day NVDA fell 20.4%. NVDA's mean correlation with AMD, INTC and AVGO rose to 0.90 from 0.61 over the prior year, with no breakdown. That means the peers moved together with NVDA, which points to a sector- or market-wide driver rather than an NVDA-specific one. The data integrity check found no gaps, zero-volume days or repeated closes, so a data artifact is unlikely. The vol spike is elevated at the 10, 20 and 60-day windows (150.2%, 119.3% and 75.1%), so it is not a 20-day artifact. However, the backtest clustering and the benchmark-wide stress fit a market shock better than a persistent NVDA-specific regime shift. NVDA's vol ratio to SPY is 1.52, so NVDA was somewhat more volatile than the market, and some higher-beta amplification is plausible. I stop at medium confidence because I have no evidence on how long this vol level will persist, which is what would separate a market-wide shock from a regime change.",
+   "terminated_by": "concluded",
+   "ticker": "NVDA"
+  },
+  {
+   "confidence": "medium",
+   "evidence_chain": [
+    {
+     "args": {
+      "date": "2020-03-16",
+      "ticker": "JPM"
+     },
+     "changed_hypothesis": true,
+     "error": null,
+     "result_summary": "On 2020-03-16, JPM 20-day vol 113.5% vs SPY 78.3% (ratio 1.45). SPY vol IS elevated: 78.3% vs baseline 10.2%. Same-day returns: JPM -16.2%, SPY -11.6%.",
+     "result_values": {
+      "benchmark": "SPY",
+      "benchmark_baseline_vol": 0.10211283119898523,
+      "benchmark_elevated": true,
+      "benchmark_return": -0.11588663295292854,
+      "benchmark_vol": 0.782976060655582,
+      "date": "2020-03-16",
+      "ratio": 1.449025674719049,
+      "ticker_return": -0.16210595310848672,
+      "ticker_vol": 1.1345524145803179
+     },
+     "tool": "compare_to_benchmark"
+    },
+    {
+     "args": {
+      "ticker": "JPM",
+      "window": 20
+     },
+     "changed_hypothesis": true,
+     "error": null,
+     "result_summary": "JPM mean 20-day correlation with BAC, GS, WFC to 2020-03-20: 0.94 vs 0.79 over the prior year (delta +0.15); no breakdown.",
+     "result_values": {
+      "breakdown": false,
+      "corr_baseline": 0.7850125483694326,
+      "corr_baseline_by_peer": [
+       0.8992074267650981,
+       0.8268228065826816,
+       0.6290074117605179
+      ],
+      "corr_current": 0.939125117330911,
+      "corr_current_by_peer": [
+       0.962216217356201,
+       0.9402817792680671,
+       0.9148773553684649
+      ],
+      "delta": 0.1541125689614784,
+      "end_date": "2020-03-20",
+      "peers_missing": [],
+      "peers_used": [
+       "BAC",
+       "GS",
+       "WFC"
+      ],
+      "window": 20
+     },
+     "tool": "check_peer_correlation"
+    }
+   ],
+   "hypothesis": "market_wide",
+   "model": "claude-sonnet-5-5",
+   "n_iterations": 2,
+   "reasoning": "The benchmark explains the spike. On 2020-03-16 SPY's 20-day vol was 78.3% against a baseline of 10.2%, so the market itself was in a severe stress state. JPM's 113.5% is 1.45 times SPY's, and its same-day return of -16.2% compares with SPY's -11.6%. That is a larger move in the same direction, not a separate one. Peer correlation rose to 0.94 from 0.79 over the prior year (delta +0.15) with no breakdown, so JPM, BAC, GS and WFC moved together rather than JPM diverging. This does not support an idiosyncratic call. The VaR breach clustering (39 breaches vs 25.2 expected) is consistent with a market-wide stress period. I have not checked data integrity or vol persistence across window lengths, and that is why confidence is medium rather than high. A data artifact is unlikely, given that SPY's vol is elevated independently. The evidence does not show a persistent shift in vol level, so regime_change is not supported.",
+   "terminated_by": "concluded",
+   "ticker": "JPM"
+  },
+  {
+   "confidence": "high",
+   "evidence_chain": [
+    {
+     "args": {
+      "date": "2020-03-16",
+      "ticker": "MSFT"
+     },
+     "changed_hypothesis": true,
+     "error": null,
+     "result_summary": "On 2020-03-16, MSFT 20-day vol 102.1% vs SPY 78.3% (ratio 1.30). SPY vol IS elevated: 78.3% vs baseline 10.2%. Same-day returns: MSFT -15.9%, SPY -11.6%.",
+     "result_values": {
+      "benchmark": "SPY",
+      "benchmark_baseline_vol": 0.10211283119898523,
+      "benchmark_elevated": true,
+      "benchmark_return": -0.11588663295292854,
+      "benchmark_vol": 0.782976060655582,
+      "date": "2020-03-16",
+      "ratio": 1.3042449616711336,
+      "ticker_return": -0.15945319729903845,
+      "ticker_vol": 1.0211925822191548
+     },
+     "tool": "compare_to_benchmark"
+    },
+    {
+     "args": {
+      "ticker": "MSFT",
+      "window": 20
+     },
+     "changed_hypothesis": false,
+     "error": null,
+     "result_summary": "MSFT mean 20-day correlation with AAPL, GOOGL, ORCL to 2020-03-20: 0.94 vs 0.58 over the prior year (delta +0.36); no breakdown.",
+     "result_values": {
+      "breakdown": false,
+      "corr_baseline": 0.5780235639840119,
+      "corr_baseline_by_peer": [
+       0.5829993449042822,
+       0.5959181472040656,
+       0.5551531998436879
+      ],
+      "corr_current": 0.9360235196373714,
+      "corr_current_by_peer": [
+       0.9643722652759483,
+       0.9814818601261431,
+       0.8622164335100225
+      ],
+      "delta": 0.3579999556533595,
+      "end_date": "2020-03-20",
+      "peers_missing": [],
+      "peers_used": [
+       "AAPL",
+       "GOOGL",
+       "ORCL"
+      ],
+      "window": 20
+     },
+     "tool": "check_peer_correlation"
+    },
+    {
+     "args": {
+      "date": "2020-03-16",
+      "ticker": "MSFT"
+     },
+     "changed_hypothesis": true,
+     "error": null,
+     "result_summary": "MSFT vol on 2020-03-16: 10d 133.6% (7.25x baseline), 20d 102.1% (5.76x baseline), 60d 62.2% (2.90x baseline). Elevated (\u22651.5x) at every window.",
+     "result_values": {
+      "baseline_10d": 0.18413754825720305,
+      "baseline_20d": 0.17717127424695256,
+      "baseline_60d": 0.21430888937749457,
+      "date": "2020-03-16",
+      "ratio_10d": 7.253633321382039,
+      "ratio_20d": 5.76387219970971,
+      "ratio_60d": 2.9019506323141515,
+      "survives_all": true,
+      "vol_10d": 1.3356662557560413,
+      "vol_20d": 1.0211925822191548,
+      "vol_60d": 0.6219138170395639
+     },
+     "tool": "recompute_vol"
+    }
+   ],
+   "hypothesis": "market_wide",
+   "model": "claude-sonnet-5-5",
+   "n_iterations": 3,
+   "reasoning": "The benchmark was itself in a volatility spike on 2020-03-16. SPY 20-day vol was 78.3% against a baseline of 10.2%, and SPY fell 11.6% that day while MSFT fell 15.9%. MSFT's vol was 102.1%, a ratio of 1.30 to SPY, so it moved in the same direction with somewhat larger amplitude and not on its own. Peer correlation with AAPL, GOOGL and ORCL rose to 0.94 from 0.58 over the prior year, with no breakdown, so the peers moved together. This is the opposite of an idiosyncratic pattern. The vol spike holds at every window (10d 133.6%, 20d 102.1%, 60d 62.2%), so it is not a 20-day artifact. The same-day SPY move and the peer co-movement make a data problem very unlikely. The VaR breach clustering fits a market-wide stress period. I am not calling regime_change because the evidence shows a market-wide shock but does not show that elevated vol persists beyond it. Further tool calls are unlikely to change this call.",
+   "terminated_by": "concluded",
+   "ticker": "MSFT"
+  }
+ ],
+ "model": "claude-sonnet-5-5",
+ "provider": "claude-cli",
+ "review": {
+  "added_observation": "The VaR breaches are not independent for MSFT, NVDA, JPM and XOM (Christoffersen p-values 0.01771, 0.02932, 0.007637 and 0.002366), which means the breaches are clustered rather than scattered. AAPL is the exception, with breaches_independent true and a Christoffersen p-value of 0.07431.",
+  "inconclusive": false,
+  "model": "claude-sonnet-5-5",
+  "reasoning": "I checked every figure in the draft against DATA and each matches the right ticker and measure. The direction words are correct: volatility rose, correlation rose, and diversification benefit fell. The investigation confidence levels and evidence figures are cited correctly. JPM does have the largest 20-day volatility rise, NVDA the highest 95% VaR, and XOM the most breaches. The draft makes no unsupported causal claims and gives no advice. It does omit a substantive point about how the VaR breaches are distributed.",
+  "revised_sections": null,
+  "verdict": "commit"
+ },
+ "run_at": "2026-12-06T14:04:25.354370+00:00",
+ "timeline": [
+  [
+   0.07228758600103902,
+   "fetch_data"
+  ],
+  [
+   0.08414738300052704,
+   "compute_risk"
+  ],
+  [
+   0.15514295100001618,
+   "backtest_var"
+  ],
+  [
+   0.17712951699650148,
+   "zscore"
+  ],
+  [
+   0.561347848000878,
+   "iforest"
+  ],
+  [
+   0.5622789199987892,
+   "merge_anomalies"
+  ],
+  [
+   0.563142628998321,
+   "select_escalations"
+  ],
+  [
+   15.444141305000812,
+   "investigate"
+  ],
+  [
+   18.503898146998836,
+   "investigate"
+  ],
+  [
+   23.88145603099838,
+   "investigate"
+  ],
+  [
+   36.828526403995056,
+   "write_commentary"
+  ],
+  [
+   47.49276230399846,
+   "review_commentary"
+  ],
+  [
+   47.512176279000414,
+   "guardrail_check"
+  ],
+  [
+   64.71552584700112,
+   "write_commentary"
+  ],
+  [
+   76.15585892200033,
+   "review_commentary"
+  ],
+  [
+   76.17545049299952,
+   "guardrail_check"
+  ]
+ ],
+ "usage": {
+  "commentary": {
+   "calls": 4,
+   "completion_tokens": 4040,
+   "failures": 0,
+   "latency_s": 30.142061046011804,
+   "prompt_tokens": 35868
+  },
+  "investigator": {
+   "calls": 12,
+   "completion_tokens": 4068,
+   "failures": 0,
+   "latency_s": 56.06550375201914,
+   "prompt_tokens": 25163
+  },
+  "reviewer": {
+   "calls": 2,
+   "completion_tokens": 2737,
+   "failures": 0,
+   "latency_s": 22.099339913998847,
+   "prompt_tokens": 16273
+  }
+ }
+}
