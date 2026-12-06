@@ -390,6 +390,10 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 **Done:** every box is ticked, and the writer's first real draft passes the guardrail once the guardrail's misreadings are fixed. T6.1 has no separate Done-when line.
 
+**Follow-up (2026-12-06): tighten the writer (finding (1)).**
+- [~] Prompt asks for interpretation in 2–4 sentences per section, not a walk through DATA; sentence and figure limits enforced (one retry); tests with the fake LLM
+- [ ] One live comparison call on `claude-cli`, 2020-03-20, against live run 1's draft (user runs it)
+
 ### T6.2 Guardrail checks 4–5
 - [x] Check 4 split: RELATIONAL markers → snapshot verification (Category A); EXPLANATORY markers → investigation gating (Category B)
 - [x] Check 5: evidence-chain citation verification
