@@ -496,8 +496,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
   > Breach-cluster picks from `eval/select_breach_clusters.py` (deterministic, cached prices, no LLM). 8 known-answer cases: the 5 high-vol (incl. March 2020 market-wide, NVDA 2018-11-16 idiosyncratic), plus 3 proposed while drafting and accepted by the owner (2026-12-06).
   > Hypothesis-accuracy scoring is pre-registered in `eval/README.md` "Scoring rules" (owner, 2026-12-06): only path (a)/(b) escalations are scored; path (c) and missed escalations are reported apart; each item is correct, wrong or inconclusive; the strict headline, a market-wide/idiosyncratic split, and an optional lenient count (regime_change on a market-wide day = 0.5).
 - [x] Each case sets `weights` + `as_of` and passes the same load-time validation as a live config — no benchmark as a holding, every holding in `peer_map`. Test: `test_eval_cases_pass_config_validation`
-- [~] Expected summaries written **before first run**
-  > Blocked: all 18 are drafted from public knowledge of each period, never from system output, and marked `expected_status: draft`. Waiting on the owner's review. The owner is writing `breach_cluster_2026_11` (after the drafter's knowledge). No eval run until every case is `reviewed`.
+- [x] Expected summaries written **before first run**
+  > Drafted 2026-12-06 from public knowledge of each period, never from system output. The owner reviewed all 18 and wrote `breach_cluster_2026_11` (59b6037) before the first run (`20261206T092808Z`).
 - [x] `eval/run_eval.py` — judge 3× per case, binary rubric
   > Built 2026-12-06: dry run by default; `--live` (pinned claude-cli pipeline, Groq judge 3× with `riskpilot/prompts/judge.txt`), `--ablation`, `--resume`, `--report`. Each judge call ≤ 4,000 tokens (completion cap 1,200, `reasoning_effort: low`), paced under 6,000 tokens per rolling minute. 18 tests in `tests/test_run_eval.py`, every LLM faked. Protocol pre-registered in `eval/README.md` "Running the eval".
 - [~] Hand-score ≥5 cases blind; report judge-human agreement
