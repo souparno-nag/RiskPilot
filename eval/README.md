@@ -321,6 +321,62 @@ with fake LLMs.
   `fat_tail_kurtosis` (25) was tuned on this same set (T3.1), so the split is
   in-sample.
 
+## Escalation thresholds: how they were set (written 2026-12-06, after the first run)
+
+Known limitation 8 (requirements §10) says the escalation thresholds are
+operational parameters, not statistically derived ones, and that the
+process is documented here. Put plainly: **none of these thresholds was
+tuned by a search.** Each value was set in the design (§11.3, §17.1) and
+then checked in the two steps below. Neither check moved a value, and the
+`escalation:` block of `config/thresholds.yaml` has not changed since the
+first config commit (`e3d552f`, 2026-11-28).
+
+| Parameter | Value | Why that value |
+|---|---|---|
+| `recency_window_days` | 5 | Escalation asks whether something is happening *now*. Without a recency filter, every ticker is eligible on every run: a two-year window almost always has a \|z\| > 4 day, and path (b)'s own percentile always qualifies a few days. 5 trading days is one week |
+| `iforest_escalation_percentile` | 0.005 (0.5%) | Kept well below `contamination` (2%), so that routine forest flags never escalate on their own. That leaves about 2–3 qualifying days per ticker in a 504-day window, and a run sees one inside the 5-day recency window only a few percent of the time |
+| `breach_excess_multiple` | 1.5 | Path (c) needs a `miscalibrated` status **and** breaches above 1.5× expected (for example, 38 against 25). A Kupiec p-value alone is too noisy at n ≈ 500 to dispatch an investigation. The same multiple marks a path (a)/(b) anomaly as corroborated, which raises its priority |
+| `max_investigations` | 3 | A cost and latency cap, not a statistical one. Three investigations of up to 6 iterations each, plus the writer, the reviewer and two correction rounds, come to about 24 LLM calls at worst. That keeps a run inside the design's latency targets (§17.1) |
+
+**Check 1: real data, before the eval (T3.2, 2026-12-05,
+`eval/escalation_check.py`).** The design's done-when needs a turbulent
+window to escalate and a calm one not to:
+
+- On **2020-03-20**, 5 holdings were eligible: 4 by path (a) and 1 by (c).
+  The cap dispatched 3 of them.
+- On **2017-06-30**, none were eligible.
+- Over 113 month-end dates (2017-06 to 2026-10), at least one holding was
+  dispatched on 48% of dates. Path (a) fired on 24 dates, (b) on 1 and (c)
+  on 33.
+
+**Check 2: the eval set (run `20261206T092808Z`).** The design's rule is that
+the thresholds are too tight if fewer than ~5 of the 18 cases escalate,
+because then the ablation measures nothing. In this run, **11 of 18 cases**
+escalated:
+
+- by ticker, path (a) 19, path (b) 1 and path (c) 1;
+- 5 cases dispatched the maximum of 3 tickers.
+
+The check passed, so no threshold was loosened or tightened.
+
+**What changed was a rule, not a threshold.** On 2026-12-06, before the
+eval run, path (b) was widened from `iforest_only` records to every
+forest-flagged day (`iforest_only` or `both`). In the month-end sweep, 3 of
+the 21 extreme forest days had merged as `both` at `medium` severity, which
+left them on neither path; 2 of those holdings had no other path (design
+§11.3). The sweep counts in check 1 predate this change and haven't been
+re-run. The eval figures in check 2 come after it.
+
+**Caveats.**
+
+- Check 2 is in-sample: it reads the same 18 cases the eval scores. It only
+  tests a floor (≥5), though; nothing was optimised on it.
+- Path (b) fires rarely (1 date in 113, 1 ticker in the eval). That is
+  mostly because the forest's extreme days are nearly always z-score days
+  too, which go through path (a).
+- Whether 0.5%, 1.5× and 5 days are the *best* values was never tested.
+  They are the design's values, and they passed both checks.
+
 ## What an expected summary is
 
 `expected` is what a correct commentary for that case contains, as the judge
@@ -350,6 +406,8 @@ sees `context`.
 - `eval/README.md`: this rule.
 - `eval/cases.yaml`: the 18 cases.
 - `eval/select_breach_clusters.py`: the breach-cluster scan.
+- `eval/escalation_check.py`: escalation on real data for any `as_of`
+  (deterministic, no LLM), the threshold check above.
 - `tests/test_eval_cases.py`: validation, strata counts, the random draw,
   and the draft markers.
 - `eval/run_eval.py`: the harness (dry run by default); `eval/eval_metrics.py`:

@@ -565,7 +565,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
   > Reports run `20261206T092808Z` as the results. It says plainly that the writer was changed after that run, based on its analysis, and that the changed writer has not been re-run yet (the owner's instruction, 2026-12-06).
 - [x] **Known limitations** — all 13 from Requirements §10, verbatim
   > 13 since 2026-12-06: T4.4 added "the eval measures a different model from the hosted demo".
-  > Copied by script, and the copy was checked for an exact match. Item 8 says the escalation-threshold tuning "is documented in the eval README", but `eval/README.md` documents only the `fat_tail_kurtosis` tuning. Left verbatim; the owner was asked how to close the gap.
+  > Copied by script, and the copy was checked for an exact match. Item 8 says the escalation-threshold tuning "is documented in the eval README", but `eval/README.md` documents only the `fat_tail_kurtosis` tuning. Left verbatim. Gap closed at the owner's request: `eval/README.md` "Escalation thresholds: how they were set" says plainly that the values were set in the design and checked (T3.2 real-data sweep; 11/18 cases escalated in the eval), never tuned by a search.
 - [x] Design decisions with the rejected alternative for each
 
 ### T8.2 Interview prep notes (not committed)
