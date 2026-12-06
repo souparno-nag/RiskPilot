@@ -43,8 +43,8 @@ harness (`eval/run_eval.py`, dry run by default; protocol pre-registered
 in `eval/README.md`). The cases were reviewed (by the assistant, at the
 user's request) and the live run `20261206T092808Z` is done and reported
 (headline 3.67/18; the analysis and every metric are in `tasks.md` T7.2).
-Still open: a human hand score (the sheet was filled by the assistant, so
-its 4/6 is judge-versus-Claude, not judge-versus-human). The free OpenRouter model
+The owner's hand score agrees with the assistant's on all 6 sheet cases, so
+judge-human agreement is 4/6 (not blind, not independent; see T7.2). The free OpenRouter model
 has a daily request limit (HTTP 429 "free-models-per-day"); plan live runs
 around it, or run them on `claude-cli`. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
