@@ -497,20 +497,39 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
   > Hypothesis-accuracy scoring is pre-registered in `eval/README.md` "Scoring rules" (owner, 2026-12-06): only path (a)/(b) escalations are scored; path (c) and missed escalations are reported apart; each item is correct, wrong or inconclusive; the strict headline, a market-wide/idiosyncratic split, and an optional lenient count (regime_change on a market-wide day = 0.5).
 - [x] Each case sets `weights` + `as_of` and passes the same load-time validation as a live config — no benchmark as a holding, every holding in `peer_map`. Test: `test_eval_cases_pass_config_validation`
 - [x] Expected summaries written **before first run**
-  > Drafted 2026-12-06 from public knowledge of each period, never from system output. The owner reviewed all 18 and wrote `breach_cluster_2026_11` (59b6037) before the first run (`20261206T092808Z`).
+  > Drafted 2026-12-06 from public knowledge of each period, never from system output. Reviewed, trimmed to must-have points, and `breach_cluster_2026_11` written from news coverage by the assistant at the owner's request (59b6037; rules, sources and what the reviewer had already seen in `eval/README.md` "Review"), before the first run (`20261206T092808Z`). Corrected 2026-12-06: an earlier note here said the owner did this review.
 - [x] `eval/run_eval.py` — judge 3× per case, binary rubric
   > Built 2026-12-06: dry run by default; `--live` (pinned claude-cli pipeline, Groq judge 3× with `riskpilot/prompts/judge.txt`), `--ablation`, `--resume`, `--report`. Each judge call ≤ 4,000 tokens (completion cap 1,200, `reasoning_effort: low`), paced under 6,000 tokens per rolling minute. 18 tests in `tests/test_run_eval.py`, every LLM faked. Protocol pre-registered in `eval/README.md` "Running the eval".
 - [~] Hand-score ≥5 cases blind; report judge-human agreement
   > Sheet built: 6 cases by `random.Random(42)`, written before judging, no verdict on it.
   > Live run `20261206T092808Z` (user, 2026-12-06): pipeline `claude-cli` (`claude-sonnet-5-5`), judge Groq `openai/gpt-oss-120b`. All 18 cases plus the 11-case ablation pass, all 87 verdicts, no failed call. Judge calls were 910–1,261 tokens each, no 429.
   > **Not blind for this run:** `run_eval.py` printed every verdict to the console, so the owner saw them before hand-scoring. Fixed in the harness (the log never shows a verdict; tested). For this run, the agreement figure must say it isn't blind, unless someone who hasn't seen the log does the scoring.
-  > Next: the owner fills `eval/runs/20261206T092808Z/hand_scores.yaml`, then `--report 20261206T092808Z`, then the analysis.
-- [~] Report inter-run variance
-  > Computed by the harness (mean variance of the 3 verdicts, unanimous share, flipped cases); waiting on the live run.
-- [~] Metrics: anomaly router branch split, escalation rate by trigger path, tool-call efficiency, hypothesis distribution (incl. **inconclusive rate**), mean iterations, cap rate, hypothesis accuracy on known cases, reviewer base rates + catch rate + guardrail correlation
-  > All computed by `eval/eval_metrics.py` from transcripts and per-case logs; waiting on the live run. From the dry run already: escalation 11/18 cases (paths: 19 a, 1 b, 1 c tickers); router 15/3 at 25.0.
-- [~] **Ablation run** with the Investigator disabled
-  > `--ablation` built (`build_graph(investigate=False)`), on the 11 escalated cases; waiting on the live run.
+  > Sheet filled 2026-12-06 **by the assistant (Claude), at the owner's request, not by a person**. So the reported "judge-human agreement" of **4/6** is really judge (Groq `gpt-oss-120b`) versus a Claude scorer, the same model family as the pipeline under test. It is a second-judge cross-check, not the human check §14.2 asks for. The scorer hadn't opened the results or `judge.jsonl`, but had seen the ~3.67/18 aggregate. Both disagreements (`random_seed42_05`, `random_seed42_02`: assistant 1, judge 0) are calm cases where the judge read old, window-level anomalies as recent (analysis below). Each sheet note carries the same label.
+  > Next (owner): a human score is still owed. Copy the sheet, score the 6 cases yourself, and report that agreement too, labelled not blind (the verdicts were printed during the run). Or have someone who hasn't seen the log score it blind. Until then this box stays open, and so does the Done-when below.
+- [x] Report inter-run variance
+  > Mean variance of the 3 verdicts 0.037; 15/18 cases unanimous; flipped: `high_vol_2023_05_nvda_jump` (0,1,1), `calm_2023_12` (0,1,0), `breach_cluster_2015_09` (1,0,1). The rubric is stable enough to quote.
+- [x] Metrics: anomaly router branch split, escalation rate by trigger path, tool-call efficiency, hypothesis distribution (incl. **inconclusive rate**), mean iterations, cap rate, hypothesis accuracy on known cases, reviewer base rates + catch rate + guardrail correlation
+  > From `eval/results_20261206T092808Z.json` (`--report`, 2026-12-06; pipeline `claude-cli` `claude-sonnet-5-5`, judge Groq `openai/gpt-oss-120b`):
+  > - **Headline 3.67/18 (0.20)**, majority-pass 4/18. By stratum: high_vol 1.67/5, calm 0.33/4, breach_cluster 0.67/4, random 1/5.
+  > - **Escalation** 11/18 cases (≥5 ✓); tickers by path: a 19, b 1, c 1.
+  > - **Investigator** (21 investigations): **known-answer accuracy 17/17 strict** (market-wide 14/14, idiosyncratic 3/3; 0 wrong, 0 inconclusive; lenient also 17/17); 1 path-(c) item unscored (NVDA 2022-09-19, inconclusive). Hypotheses: market_wide 71%, idiosyncratic 19%, inconclusive 9.5%, regime_change 0, data_artifact 0. Tool-call efficiency 0.525 (42/80). Mean iterations 3.81 (3–5); all 21 concluded, cap rate 0.
+  > - **Reviewer** (39 reviews): disagree 36%, commit 64%, **affirm 0%**. φ with "guardrail failed the draft" = −0.003 (5 both, 9 reviewer only, 9 guardrail only, 16 neither): disagreements don't track guardrail failures. Commit audit 19/25 substantive (assistant-labelled, see the sheet's rule). Planted-error catch rate (T6.3, free model, not rerun): 10/10 caught, 9/10 fixed, 0/2 false alarms. A metric bug first reported 10/12 and 0/0, counting the controls as plants; fixed in 10299fd with a test.
+  > - **Guardrail** failure rate 2/18 (`calm_2017_11`, `breach_cluster_2015_09`), rendered flagged.
+  > - **Anomaly router** 15/18 `both` at `fat_tail_kurtosis` 25 (in-sample; at 20 it is 16/18, over the 85% guard).
+- [x] **Ablation run** with the Investigator disabled
+  > On the 11 escalated cases: **1/11 with the Investigator off vs 3.33/11 on**. Off, only `random_seed42_03` passes. On, the passes are the cases where the move's own ticker was investigated (`high_vol_2018_11_nvda_gap` 3/3, `random_seed42_03` 3/3, `high_vol_2023_05_nvda_jump` 2/3).
+
+> **Why the headline is low (analysis, 2026-12-06).** From the judge's reasons and the outputs. It is mostly the writer, not the analytics:
+> 1. **The writer leaves out the recent move** (about 8 cases: 2018-02, 2020-03, 2025-04, 2024-08, 2026-11, 2022-09-19, 2024-04-25, 2022-05 in part). Each section follows one template: volatility level and change, backtest count and status, then a kurtosis "parametric VaR is less reliable" sentence. It rarely states the latest return or recent anomalies unless that ticker was investigated. The reviewer sees this: most of its 19 substantive `commit` observations add exactly the omitted move. But each correction round's new draft drops it again, and the same observation recurs over three rounds in 2020-03, 2023-05, 2015-09 and 2016-12.
+> 2. **Old anomalies read as recent on calm days** (calm 0.33/4, plus `random_seed42_02` and `_05`). The writer quotes each holding's "most severe anomaly" from the whole 504-day window (`top_anomalies` ranks by severity, not recency), sometimes undated: a 2012 or 2013 anomaly in a 2014 case. The judge reads it as current and fails "few or no anomalies near the end". Both judge-versus-assistant disagreements are this.
+> 3. **Expected-text faults from the review.** `high_vol_2018_02` requires "portfolio VaR rises", a window-level figure the data shows falling (−0.06%). The review's own rule 2 should have made it optional. The breach-cluster cases ask for "recent breaches bunched", a 20-day statistic the writer's DATA only carries for an investigated ticker.
+> 4. **Not the Investigator:** 17/17 known answers, and the ablation shows it lifts the score (1 → 3.33 of 11).
+>
+> Fix direction, for a later and explicitly post-hoc rerun. Run `20261206T092808Z` stays the pre-registered headline.
+> - Give the writer each holding's latest return and its recent-window anomalies, separate from older dated ones.
+> - Drop the boilerplate kurtosis sentence.
+> - Carry an accepted reviewer observation into correction drafts.
+> - Report v1 and v2 side by side.
 
 **Done when:** results JSON contains every metric in Design §14.3 and ≥5 of 18 cases escalated.
 

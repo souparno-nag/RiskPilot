@@ -40,9 +40,11 @@ confirmed by the user's real `claude-cli` smoke call. In Phase 7, T7.1
 (dashboard) is built and tested offline and waits on the user's live
 timing run. T7.2 (eval) has its README, 18 cases, validation test and
 harness (`eval/run_eval.py`, dry run by default; protocol pre-registered
-in `eval/README.md`). Every expected summary is a draft waiting on the
-user's review; `--live` refuses until all are `reviewed`. Don't show the
-user per-case dry-run output (`--show-cases`) before that review. The free OpenRouter model
+in `eval/README.md`). The cases were reviewed (by the assistant, at the
+user's request) and the live run `20261206T092808Z` is done and reported
+(headline 3.67/18; the analysis and every metric are in `tasks.md` T7.2).
+Still open: a human hand score (the sheet was filled by the assistant, so
+its 4/6 is judge-versus-Claude, not judge-versus-human). The free OpenRouter model
 has a daily request limit (HTTP 429 "free-models-per-day"); plan live runs
 around it, or run them on `claude-cli`. `tasks.md`
 is authoritative: if this line disagrees with it, trust `tasks.md` and fix
