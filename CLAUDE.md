@@ -38,7 +38,7 @@ cycle, tested with a fake writer and guardrail) are done, so Phase 6 is
 complete. T4.4 (LLM provider per use, added 2026-12-06) is done,
 confirmed by the user's real `claude-cli` smoke call. In Phase 7, T7.1
 (dashboard) is done (browser run confirmed by the user), so with T7.2
-Phase 7 is complete. Next is Phase 8 (docs); a v2 eval run of the
+Phase 7 is complete. In Phase 8, T8.1 (README) is done; T8.2 is uncommitted interview notes; a v2 eval run of the
 post-eval writer fix is deferred until after Phase 8, by the user's choice. T7.2 (eval) has its README, 18 cases, validation test and
 harness (`eval/run_eval.py`, dry run by default; protocol pre-registered
 in `eval/README.md`). The cases were reviewed (by the assistant, at the
