@@ -299,6 +299,9 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 
 > Done: the user's smoke call (2026-12-06, `eval/llm_smoke.py --provider claude-cli`, no `CLAUDE_CLI_MODEL`, so the CLI default) succeeded on 1 attempt in 2.7 s. The CLI reported `claude-opus-5-5`, and the reply was exactly the requested object and parsed cleanly. 643 prompt / 20 completion tokens. The same prompt was 37 prompt tokens on OpenRouter, so the CLI adds roughly 600 tokens of its own context per call. Token counts on `claude-cli` include that overhead. All flags were accepted, `--safe-mode` included.
 > For T7.2: with `CLAUDE_CLI_MODEL` blank, the model is whatever the CLI defaults to, which can change. Setting it pins the model the eval reports.
+> Two more smoke calls by the user (2026-12-06):
+>   - **Judge on Groq:** `eval/llm_smoke.py --role judge` with `JUDGE_PROVIDER=groq`, `JUDGE_MODEL=openai/gpt-oss-120b` (the user's chosen judge). It succeeded on 1 attempt in 0.88 s and the reply parsed cleanly: 116 prompt / 207 completion tokens. The reply itself is about 20 tokens, so roughly 190 are reasoning tokens. Those count toward Groq's free tokens-per-minute limit (reportedly ~8K; not confirmed from an official source). T7.2 has to size judge prompts with that in mind.
+>   - **Pinned Claude model:** `eval/llm_smoke.py --provider claude-cli --model claude-opus-5-5` succeeded on 1 attempt in 2.4 s. The CLI reported `claude-opus-5-5`, the model asked for: 644 prompt / 20 completion tokens.
 
 **Done when:** the user's smoke call on `claude-cli` returns a parsed JSON object.
 
