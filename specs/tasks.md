@@ -477,6 +477,13 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 - [x] Live timing: how long a typical March 2020 run takes on `claude-cli`, against the 180 s budget (user runs it)
   > User, 2026-12-06, `eval/timed_run.py --live --no-budget`, `claude-opus-5-5`, warm cache, 3 escalations each. Totals: 2020-03-09 89.8 s (0 corrections, passed), 2020-03-16 124.7 s (2 corrections, still FAILED, rendered flagged), 2020-03-20 98.5 s (1 correction, passed). All fit 180 s. The two runs with correction rounds are over the §17.1 targets: P50 60 s for "3 escalations + 1 correction" (measured 98.5 s) and P99 120 s (the 2-correction run took 124.7 s). Stage times are in design §17.1.
 
+> Fixes 2026-12-06 from the user's first browser run (2020-03-20, `claude-cli` Sonnet, 76 s, under the 180 s budget):
+> - **Writer notes:** a draft kept over the writer's length limits ("kept a draft with problems") no longer shows as red error boxes above the page. It is a caption in Run details (`writer_notes`), since the text still passed the reviewer and the guardrail. Test: `test_writer_notes_go_to_run_details_not_red`.
+> - **Per-asset table:** now full width, so its last columns aren't clipped beside the heatmap.
+> - **Timing:** the stored timeline shows the deterministic stages done by 0.6 s and the first investigation at 15 s.
+>
+> The done-when needs the user's confirmation that the metrics appeared on the page while investigations were still running.
+
 **Done when:** deterministic results appear within seconds while investigations continue in the background.
 
 > Built: `graph/stream.py` (background run → events, per-node `timeline`), `adapters/run_store.py` (`runs/*.json`, committed for the hosted demo), `run_deadline`/`budget_exhausted` in state with checks in the writer, reviewer and `investigate` wrapper and a new `after_review` edge, `llm.is_hosted()`, the rebuilt `app/dashboard.py`, and `eval/timed_run.py` (per-stage timing, dry run by default). Tests: `tests/test_run_budget.py` (10, fake clock), `tests/test_run_store.py` (4), `tests/test_dashboard.py` (12, a fake LLM factory in every test so none reaches a provider); 436 pass. Design §7, §9, §13, §15, §17, §17.1 updated.
@@ -534,6 +541,14 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > - Drop the boilerplate kurtosis sentence.
 > - Carry an accepted reviewer observation into correction drafts.
 > - Report v1 and v2 side by side.
+>
+> **Fix applied 2026-12-06 (v2 code; not yet re-evaluated):**
+> - The writer's DATA splits anomalies at the recency cutoff into `recent_anomalies` and dated `earlier_anomalies`.
+> - The prompt leads with the recent move, treats earlier anomalies as history, limits the kurtosis sentence to where it stands out, and bans DATA key names (in the reviewer prompt too).
+> - A correction round now carries the reviewer's accepted `commit` observation back to the writer.
+> - Design §12.2 and the correction paragraph are updated; tests: `test_writer_data_splits_recent_and_earlier_anomalies`, `test_correction_carries_the_reviewers_point`.
+>
+> Next: a v2 eval run, reported beside v1 (v1 stays the headline).
 
 **Done when:** results JSON contains every metric in Design §14.3 and ≥5 of 18 cases escalated.
 
