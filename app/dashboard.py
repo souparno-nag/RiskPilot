@@ -731,8 +731,20 @@ def render_llm_half(result: dict) -> None:
         st.caption(f"Saved for the hosted demo: `{Path(result['stored_path']).name}` in `runs/`.")
 
 
+WRITER_NOTE = "commentary: kept a draft with problems"
+
+
+def writer_notes(state: dict) -> list[str]:
+    """The writer's style-limit notes (a kept draft over the sentence or figure
+    cap). They are not failures: the text still went through the reviewer and
+    the guardrail, so they belong in Run details, not in red above the page."""
+    return [e for e in state.get("errors") or [] if e.startswith(WRITER_NOTE)]
+
+
 def render_run_details(result: dict) -> None:
     with st.expander("Run details"):
+        for note in writer_notes(result.get("state") or {}):
+            st.caption("Writer note: " + note.removeprefix("commentary: "))
         st.markdown(
             f"Mode: **{'hosted' if result['hosted'] else 'local'}** · LLM: {result['llm'] or 'none'} · "
             f"total {result['elapsed_s']:.1f} s"
@@ -755,8 +767,11 @@ def render_result(result: dict, var_fields: list[str]) -> None:
         st.error(f"The run failed: {result['run_error']}")
     if state.get("panel") is not None:
         render_data_status(state["panel"], cfg)
+    notes = writer_notes(state)
     for err in state.get("errors") or []:
-        if not err.startswith("run budget:"):  # shown in the commentary panel
+        # The budget message is shown in the commentary panel; writer notes
+        # in Run details.
+        if not err.startswith("run budget:") and err not in notes:
             st.error(err)
     if state.get("snapshot") is None:
         return
@@ -765,17 +780,20 @@ def render_result(result: dict, var_fields: list[str]) -> None:
     st.subheader("Portfolio")
     render_portfolio(snap.portfolio, lag, state)
 
-    left, right = st.columns([3, 2])
+    # Full width: the table has 14 columns and was clipped beside the heatmap.
+    st.subheader("Per-asset risk")
+    st.caption(
+        f"Historical VaR and volatility over the last {state['lookback_days']} trading "
+        f"days (1-day VaR, loss as a positive fraction; volatility annualized). "
+        f"Δ columns: change vs {lag} trading days earlier. ⚠ marks escalated holdings."
+    )
+    escalated = state.get("escalated_tickers") or []
+    st.dataframe(
+        _styled(asset_table(snap.per_asset, snap.portfolio.weights, var_fields, escalated)),
+        width="stretch",
+    )
+    left, _ = st.columns([3, 2])
     with left:
-        st.subheader("Per-asset risk")
-        st.caption(
-            f"Historical VaR and volatility over the last {state['lookback_days']} trading "
-            f"days (1-day VaR, loss as a positive fraction; volatility annualized). "
-            f"Δ columns: change vs {lag} trading days earlier. ⚠ marks escalated holdings."
-        )
-        escalated = state.get("escalated_tickers") or []
-        st.dataframe(_styled(asset_table(snap.per_asset, snap.portfolio.weights, var_fields, escalated)))
-    with right:
         st.subheader("Correlation")
         st.caption(
             f"Mean pairwise correlation {snap.portfolio.mean_pairwise_corr:.2f} "

@@ -423,3 +423,23 @@ def test_spent_budget_renders_metrics_only(offline, monkeypatch):
     notice = [w for w in at.warning if "whole-run budget ran out at the commentary writer" in w.value]
     assert len(notice) == 1 and notice[0].icon == "⏱️"
     assert not offline.runs_dir.exists()
+
+
+def test_writer_notes_go_to_run_details_not_red(offline, monkeypatch):
+    """A draft kept over the length limits is a note, not a failure: it still
+    passed the reviewer and the guardrail."""
+    from riskpilot.agents import commentary as commentary_mod
+
+    real = commentary_mod.write_commentary
+
+    def noisy(*args, errors=None, **kwargs):
+        draft = real(*args, errors=errors, **kwargs)
+        errors.append("commentary: kept a draft with problems: the JPM section has 5 sentences: write 2–4")
+        return draft
+
+    monkeypatch.setattr(commentary_mod, "write_commentary", noisy)
+    offline.downloader = Downloader(crash={"NVDA"})
+    offline.llm = DashLLM(AS_OF)
+    at = run_point_in_time(AppTest.from_file(APP, default_timeout=30).run())
+    assert not at.exception and not at.error
+    assert "Writer note: kept a draft with problems: the JPM section has 5 sentences" in texts(at)
