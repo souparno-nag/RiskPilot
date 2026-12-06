@@ -559,7 +559,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 # Phase 8 — Documentation
 
 ### T8.1 README
-- [ ] What it does, architecture diagram, setup, run instructions
+- [~] What it does, architecture diagram, setup, run instructions
 - [ ] **Contamination sensitivity table** from T2.5
 - [ ] **Eval results** with strata breakdown and judge agreement
 - [ ] **Known limitations** — all 13 from Requirements §10, verbatim
