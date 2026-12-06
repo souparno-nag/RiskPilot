@@ -37,6 +37,7 @@ import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -203,8 +204,17 @@ def writer_data(
     *,
     escalated: Sequence[str] = (),
     top_n: int = 3,
+    recent_since: date | None = None,
 ) -> dict:
-    """The DATA block as JSON-ready values (module docstring for the formats)."""
+    """The DATA block as JSON-ready values (module docstring for the formats).
+
+    With ``recent_since`` (the escalation recency cutoff), each holding's
+    anomalies are split into ``recent_anomalies`` (observed on or after it)
+    and ``earlier_anomalies`` (older, dated history), each ranked and capped
+    at ``top_n``. Without it, one ``top_anomalies`` list as before.
+    A window-wide "most severe anomaly" quoted on a calm day reads as current
+    (eval run 20261206T092808Z), so the writer is told which is which.
+    """
     invs = dict(investigations) if isinstance(investigations, Mapping) else {
         i.ticker: i for i in investigations
     }  # fmt: skip
@@ -231,7 +241,12 @@ def writer_data(
             for k, v in p.change.items()
         },
     }
-    top = top_anomalies(anomalies, top_n)
+    anomalies = list(anomalies)
+    if recent_since is None:
+        top = top_anomalies(anomalies, top_n)
+    else:
+        recent = top_anomalies([r for r in anomalies if r.observed_on >= recent_since], top_n)
+        earlier = top_anomalies([r for r in anomalies if r.observed_on < recent_since], top_n)
     per_asset = {}
     for t, a in snapshot.per_asset.items():
         entry: dict[str, Any] = {
@@ -245,13 +260,20 @@ def writer_data(
             "n_observations": a.n_observations,
             "change": {k: _pct(v, signed=True) for k, v in a.change.items()},
             "backtest": _backtest(backtest[t]) if backtest and t in backtest else None,
-            "top_anomalies": [_anomaly(r) for r in top if r.ticker == t],
             "escalated": t in escalated,
         }
+        if recent_since is None:
+            entry["top_anomalies"] = [_anomaly(r) for r in top if r.ticker == t]
+        else:
+            entry["recent_anomalies"] = [_anomaly(r) for r in recent if r.ticker == t]
+            entry["earlier_anomalies"] = [_anomaly(r) for r in earlier if r.ticker == t]
         if t in invs:
             entry["investigation"] = _investigation(invs[t])
         per_asset[t] = entry
-    return {"as_of": snapshot.as_of.isoformat(), "portfolio": portfolio, "per_asset": per_asset}
+    out = {"as_of": snapshot.as_of.isoformat(), "portfolio": portfolio, "per_asset": per_asset}
+    if recent_since is not None:
+        out["recent_since"] = recent_since.isoformat()
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -291,6 +313,7 @@ class Correction:
     max_attempts: int
     previous: dict[str, str]  # the writer's sections of the text that failed
     failures: tuple[str, ...]  # one line per failed claim in those sections
+    observation: str | None = None  # the reviewer's `commit` observation, if any
 
     def render(self) -> str:
         failures = "\n".join(f"- {f}" for f in self.failures) or (
@@ -306,6 +329,15 @@ class Correction:
             "\nPREVIOUS COMMENTARY (section name → text)\n"
             f"{json.dumps(self.previous, indent=2, ensure_ascii=False)}\n"
             f"\nFAILED CLAIMS\n{failures}\n"
+            + (
+                "\nREVIEWER'S POINT\nA reviewer found this missing from your previous commentary:\n"
+                f'"{self.observation}"\n'
+                "Work it into the section it belongs to, in your own words and with DATA's\n"
+                "figures, within the length limits. Leave it out only if it is among the\n"
+                "failed claims above.\n"
+                if self.observation
+                else ""
+            )
         )
 
 
@@ -316,6 +348,7 @@ def correction_from(
     *,
     attempt: int,
     max_attempts: int,
+    observation: str | None = None,
 ) -> Correction:
     """The correction for a failed ``report`` on the ``final`` text.
 
@@ -323,6 +356,9 @@ def correction_from(
     holdings, with any reviewer revisions in them); a failure in the
     reviewer's ``added_observation`` is left out, since the next draft is
     reviewed afresh. Each failed claim appears once, with its section.
+    ``observation`` (the reviewer's accepted ``commit`` point) goes back as a
+    point to work in: otherwise each new draft drops it and the reviewer adds
+    it again, round after round (eval run 20261206T092808Z).
     """
     sections = {k: v for k, v in final.items() if k == "portfolio_summary" or k in tickers}
     lines: list[str] = []
@@ -335,7 +371,7 @@ def correction_from(
         line = f'[{section}] "{c.sentence}": {c.status}: {describe_failure(c)}'
         if line not in lines:
             lines.append(line)
-    return Correction(attempt, max_attempts, sections, tuple(lines))
+    return Correction(attempt, max_attempts, sections, tuple(lines), observation or None)
 
 
 # --------------------------------------------------------------------------

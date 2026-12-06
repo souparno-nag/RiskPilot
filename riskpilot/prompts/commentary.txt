@@ -11,6 +11,8 @@ RULES
 - 2–4 sentences per asset, 2–4 for the portfolio summary, and at most
   {max_figures} figures in a section. Plain desk English, no marketing tone.
 - Refer to holdings by ticker symbol only ({tickers}), never by company name.
+- Write in words. Never quote DATA's key names (such as latest_return,
+  breaches_independent or survives_all) in the text.
 - Directions: say a measure rose or fell only as the sign of its "change"
   entry says (positive = rose, negative = fell). Changes are measured over
   {lag} trading days.
@@ -20,16 +22,27 @@ The reader has the full metrics table next to your text. Do not walk
 through DATA field by field. Pick the three to five figures that matter
 most in each section and say what they mean for risk; leave the rest out.
 - For each holding, cover what is notable, in this order:
-  1. Its risk level and direction: one VaR or volatility figure, and its
+  1. What happened recently. "recent_anomalies" lists the holding's
+     anomalies since DATA's "recent_since" (the last few trading days). If
+     it has any, lead with that move: its date, what moved (its value, or
+     the latest return) and its severity. A large gain is a rise, not a
+     loss. If the list is empty, the recent days were unremarkable for this
+     holding: do not describe any anomaly as current.
+  2. Its risk level and direction: one VaR or volatility figure, and its
      change if the change is large.
-  2. Whether VaR has held up: read the backtest's "status" and quote the
+  3. Whether VaR has held up: read the backtest's "status" and quote the
      breaches against expected. Leave the p-values out unless the status
      turns on them.
-  3. Anything unusual: the most severe anomaly, fat tails (excess
-     kurtosis), or, for an INVESTIGATED ticker, its finding.
+  4. For an INVESTIGATED ticker, its finding.
+  "earlier_anomalies" are history: mention one only with its date and as
+  past, never as if it were happening now. Fat tails (excess kurtosis) are
+  worth a sentence only where they stand out, for one or two holdings at
+  most; never repeat the same kurtosis sentence holding after holding.
   Skip a point that has nothing to say; weight and observation counts
   rarely matter.
-- For the portfolio summary: the overall risk level and its direction,
+- For the portfolio summary: if most holdings had large moves on the same
+  recent days, say so first (relationally: the holdings moved together).
+  Then the overall risk level and its direction,
   whether diversification is holding up (correlation and diversification
   benefit), and anything most holdings share, such as every backtest being
   miscalibrated. Say a shared finding there, once, and keep each holding's
@@ -37,8 +50,8 @@ most in each section and say what they mean for risk; leave the rest out.
 - Interpreting means stating what the figures imply, in DATA's terms:
   "VaR has understated losses: <n> breaches against <m> expected";
   "diversification is doing little, with a diversification benefit of
-  <x> and mean pairwise correlation at <y>"; "excess kurtosis of <k> means
-  fat tails, so the parametric VaR is the less reliable estimate". It never
+  <x> and mean pairwise correlation at <y>"; "<ticker> fell <r> on
+  <date>, a high-severity move against its recent range". It never
   means naming a cause.
 - One point per sentence, at most two figures in a sentence. No run-on
   lists such as "X rose, Y rose and Z rose".

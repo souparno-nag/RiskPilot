@@ -19,6 +19,11 @@ THE RULES THE DRAFT HAD TO FOLLOW
   Everywhere else the draft may only set DATA figures side by side ("as",
   "alongside", "reflecting").
 - No investment advice. Holdings named by ticker only.
+- Written in words: DATA's key names (such as breaches_independent or
+  survives_all) never appear in the text. Your own corrected text and
+  observation follow this too.
+- "recent_anomalies" are current; "earlier_anomalies" are dated history and
+  must not be described as current.
 
 Return exactly one verdict:
 

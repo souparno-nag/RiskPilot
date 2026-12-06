@@ -504,3 +504,19 @@ def test_smoke_script_rebuilds_logged_investigations(tmp_path, nvda):
     )
     found = smoke.logged_investigations(dt.date(2020, 3, 20), ["NVDA", "JPM"], log)
     assert list(found) == ["NVDA"] and found["NVDA"] == nvda
+
+
+def test_writer_data_splits_recent_and_earlier_anomalies(snapshot, anomalies):
+    """With the recency cutoff, recent anomalies are apart from dated history,
+    so a window-wide 'most severe anomaly' can't read as current on a calm
+    day (eval run 20261206T092808Z, finding 2)."""
+    data = commentary.writer_data(snapshot, anomalies=anomalies, top_n=3, recent_since=dt.date(2020, 3, 16))
+    nvda = data["per_asset"]["NVDA"]
+    assert data["recent_since"] == "2020-03-16" and "top_anomalies" not in nvda
+    assert [a["date"] for a in nvda["recent_anomalies"]] == ["2020-03-16", "2020-03-18"]
+    assert [a["date"] for a in nvda["earlier_anomalies"]] == ["2020-03-12", "2020-03-09"]
+    assert data["per_asset"]["AAPL"]["recent_anomalies"] == []
+    prompt = commentary.render_prompt(data, direction_lag_days=LAG)
+    assert '"recent_anomalies" lists' in prompt and '"earlier_anomalies" are history' in prompt
+    # Without a cutoff, the single ranked list as before.
+    assert "top_anomalies" in commentary.writer_data(snapshot, anomalies=anomalies)["per_asset"]["NVDA"]

@@ -1312,7 +1312,11 @@ to the writer. That carries the writer's sections of the text that failed
 sentence, status and reason. The reason is the claim's `note` (checks 4–5)
 or a description built from its fields (checks 1–3, `describe_failure`). A
 failure inside the reviewer's `added_observation` isn't sent back, because
-the new draft is reviewed afresh. The prompt asks for the commentary
+the new draft is reviewed afresh. If the review that preceded the failed check
+was a `commit`, its `added_observation` goes back as a REVIEWER'S POINT to work
+into the right section (unless it is among the failed claims). Before
+2026-12-06 it was dropped, so each new draft lost it and the reviewer added it
+again, round after round (eval run `20261206T092808Z`). The prompt asks for the commentary
 rewritten with every listed claim fixed or removed, and every other sentence
 kept. Each round is writer + reviewer + guardrail, so the worst case adds
 4 LLM calls (requirements §4.6a, §17.1). If a correction round's writer call
@@ -2248,8 +2252,19 @@ so they are constants beside the prompt rather than config.
 *DATA* (`commentary.writer_data`) is one JSON object: `as_of`, `portfolio`
 (VaRs, parametric VaR and divergence, volatility, diversification benefit,
 mean and pairwise correlations, `change`) and `per_asset` (weight, VaRs,
-vols, latest return, kurtosis, observations, `change`, the backtest, the top
-`top_anomalies_per_asset` anomalies, `escalated`). The backtest entry includes
+vols, latest return, kurtosis, observations, `change`, the backtest,
+anomalies, `escalated`). Anomalies are split at the escalation recency
+cutoff (`recent_since`, §11.3, also in DATA): `recent_anomalies` (the last
+`recency_window_days` trading days) and `earlier_anomalies` (older, dated
+history), each the top `top_anomalies_per_asset` by rank. The prompt has the
+writer lead a holding's section with a recent anomaly when there is one,
+treat earlier ones as dated history, mention excess kurtosis only where it
+stands out, and never quote DATA key names. Changed 2026-12-06, after eval
+run `20261206T092808Z`: a single window-wide "most severe anomaly" list let
+the writer quote a years-old anomaly on a calm day as if current, and lose
+the day's move in a fixed volatility/backtest/kurtosis template (tasks T7.2,
+analysis). Called without `recent_since`, `writer_data` keeps the single
+`top_anomalies` list. The backtest entry includes
 `expected_breach_rate` (5% at 95%), since a writer naturally quotes it. An investigated ticker
 also has `investigation`: `hypothesis`, `confidence`, `terminated_by`, and
 the evidence as each tool's `args` and `result` (its `result_values`; an

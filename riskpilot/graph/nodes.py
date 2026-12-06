@@ -450,12 +450,14 @@ def write_commentary(
     update: dict[str, Any] = {}
     if correcting:
         attempt = state.get("correction_attempts", 0) + 1
+        review = state.get("review")
         correction = commentary.correction_from(
             report,
             state["final_commentary"],
             list(state["snapshot"].per_asset),
             attempt=attempt,
             max_attempts=th.max_corrections,
+            observation=review.added_observation if review and review.verdict == "commit" else None,
         )
         update["correction_attempts"] = attempt
     errors: list[str] = []
@@ -488,7 +490,17 @@ def _writer_data(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
         state.get("investigations") or [],
         escalated=state.get("escalated_tickers") or [],
         top_n=cfg.thresholds.top_anomalies_per_asset,
+        recent_since=_recent_since(state, cfg),
     )
+
+
+def _recent_since(state: RiskPilotState, cfg: RiskPilotConfig):
+    """The escalation recency cutoff (§11.3), so the writer's "recent" means
+    the same days escalation does. None without returns (writer falls back)."""
+    returns = state.get("returns")
+    if returns is None or len(returns.index) == 0:
+        return None
+    return escalation.recency_cutoff(returns.index, cfg.thresholds.escalation.recency_window_days)
 
 
 def review_commentary(

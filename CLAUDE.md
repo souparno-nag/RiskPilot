@@ -177,7 +177,11 @@ What's in place and expected by later tasks:
   `render_prompt` fills `prompts/commentary.txt`, and `write_commentary(llm,
   data, investigations=..., direction_lag_days=..., errors=...)` returns a
   `CommentaryDraft` or `None` (one retry on an unusable reply, design
-  §12.2). Sections are capped at `MAX_SENTENCES` (4) and `MAX_FIGURES` (6),
+  §12.2). `writer_data(..., recent_since=...)` splits anomalies into
+  `recent_anomalies` and dated `earlier_anomalies` (the writer node passes the
+  escalation recency cutoff); a correction round carries the reviewer's
+  `commit` observation back (`correction_from(..., observation=)`).
+  Sections are capped at `MAX_SENTENCES` (4) and `MAX_FIGURES` (6),
   counted by `guardrail.split_sentences`/`figures`; the prompt asks for
   interpretation, not a walk through DATA. Tests: `ScriptedLLM` in `tests/test_commentary.py`; `TickerLLM`
   answers `stage="commentary"` too. `eval/commentary_smoke.py --as-of DATE`

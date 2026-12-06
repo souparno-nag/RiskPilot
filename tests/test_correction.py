@@ -224,3 +224,15 @@ def test_correction_feedback_reaches_the_prompt(snapshot):
     assert prompt.index("CORRECTION 1 of 2") < prompt.index("YOUR PREVIOUS REPLY WAS REJECTED")
     assert '"portfolio_summary": "P."' in prompt and '- [portfolio_summary] "P.": x' in prompt
 
+
+
+def test_correction_carries_the_reviewers_point():
+    """A reviewer's accepted `commit` point goes back to the writer, so the
+    next draft stops dropping it (eval run 20261206T092808Z: the same
+    observation recurred over three rounds)."""
+    sections = {"portfolio_summary": "P", "AAPL": "A"}
+    point = "AAPL's latest return is -6.56%."
+    c = commentary.correction_from(report(False), sections, ["AAPL"], attempt=1, max_attempts=2, observation=point)
+    assert c.observation == point and "REVIEWER'S POINT" in c.render() and point in c.render()
+    plain = commentary.correction_from(report(False), sections, ["AAPL"], attempt=1, max_attempts=2)
+    assert plain.observation is None and "REVIEWER'S POINT" not in plain.render()
