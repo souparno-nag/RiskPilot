@@ -458,6 +458,13 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Done: `test_self_correction_max_retries` passes. On the full graph (fake prices, a scripted writer and reviewer, and a fake guardrail that always fails), the run makes exactly 3 writer and 3 reviewer calls (1 + 2 retries), then ends with `correction_attempts == 2`, the guardrail failed and the final text present, shown as "FAILED, rendered flagged, after 2 correction(s)". Retries 1 and 2 carry "CORRECTION 1 of 2" / "2 of 2" and the failed claim. Breaking the router (one round too many, or never retrying) fails 6–7 of the 11 tests in `tests/test_correction.py`. 371 tests pass.
 > Built: `correction_router` (deterministic) after `guardrail_check`; the writer node's correction mode (`commentary.correction_from` / `describe_failure` / `Correction`); `after_writer` ends the run when a correction's writer call fails, keeping the last checked text flagged (`correction_failed`). `max_corrections: 2` is in config/thresholds.yaml. The review log gets one line per round (`correction_attempt`). Design §4, §9, §10.5, §15 and §16 updated. No real calls: the cycle hasn't run on the live model yet.
 
+### T6.5 Guardrail check 1: no false accepts from bare numbers (added 2026-12-25)
+- [ ] A bare number (no % sign) is tried as a percentage only where the metric it is matched to is a fraction, never against plain-number fields (p-values, correlations, ratios, scores)
+- [ ] A metric inherited from an earlier clause doesn't widen the match to any small value for that ticker: the figure must still match that metric's own value
+- [ ] Tests: a wrong figure that today passes (e.g. "0.92" read as 0.92% and matched to a p-value) is rejected; the guardrail still passes the stored live drafts and the T6.3 planted-error base draft
+
+> Found 2026-12-25 while fixing the T7.1 findings (a18cc27): check 1 can accept a wrong figure. A bare "0.92" is also tried as 0.92%, and when its metric comes from an earlier clause it can match any small value for that ticker, such as a p-value. A false accept is worse than a false reject: it lets an unverified number reach the reader. Do this before the v2 eval run.
+
 ---
 
 # Phase 7 — Dashboard and evaluation
