@@ -556,6 +556,8 @@ class RiskPilotState(TypedDict, total=False):
     guardrail: Optional[GuardrailReport]  # checks final_commentary
     correction_attempts: int          # self-correction rounds run; the cap
                                       # is max_corrections in config (2)
+    correction_failures: tuple[str, ...]  # what the last round was sent;
+                                      # the same again ends the cycle
     correction_failed: Optional[str]  # a correction round's writer call
                                       # failed: the run ends on the last
                                       # checked text, flagged (T6.4)
@@ -1229,6 +1231,21 @@ words.
   the result values, as the rule above says, not by key: a figure is
   traceable or it isn't. A figure verified against the snapshot is
   deterministic data and passes in any sentence.
+- *Citing a figure the snapshot also has.* A verified snapshot figure may
+  also be the tool result the writer quoted, and check 4 needs to know. In a
+  sentence that speaks for an investigation, a verified figure that is one of
+  the asset's own tool results, **rounded to the precision written** and
+  within the usual tolerance, is matched to that result
+  (`matched_field` = `<TICKER>.evidence[i]...`), so the section cites it. The
+  same metric limits apply as above (no tool returns VaR, kurtosis and the
+  like). Without this, a snapshot value within tolerance took the figure. In
+  the 2020-03-16 timed run, SPY's "78.30%" volatility matched NVDA's
+  +78.87% `change.vol_20d`, and the peer correlation "0.9206" matched its
+  Kupiec p-value of 0.0088 (a bare number is also tried as a percentage, and
+  `abs_floor` is 0.0005). The section was failed for citing no evidence.
+  Rounding, not closeness, decides: "78.87%" is the snapshot's change and
+  cites nothing. Outside such a sentence nothing changes, so quoting
+  `vol_20d` (equal to a tool's `ticker_vol`) is not a citation.
 - *Readings added after the first live writer draft (T6.1).* Each case was
   a correct figure that the guardrail rejected:
   - In a sentence that mentions VaR or confidence, a figure written exactly
@@ -1300,21 +1317,34 @@ writer (max 2 retries) before rendering with flags.
 **Self-correction cycle, as built (T6.4).** `correction_router` (in
 `graph/routers.py`, deterministic) follows `guardrail_check`:
 - the check passed, or there was nothing to check → END;
-- it failed with `correction_attempts` below `max_corrections` (config, 2)
-  → back to `write_commentary`;
-- it failed at the cap → END, and the final text renders with the
-  guardrail's flags.
+- it failed at the cap (`correction_attempts` = `max_corrections`, config,
+  2) → END, and the final text renders with the guardrail's flags;
+- it failed below the cap, but another round couldn't change anything → END,
+  flagged the same way. That is when no failed claim is in the writer's
+  sections (only the reviewer's `added_observation` failed, which the writer
+  can't edit), or when the failures in the writer's sections are the same set
+  (section, sentence, status and reason) as the last round was sent
+  (`correction_failures` in state);
+- otherwise → back to `write_commentary`.
+
+Both early exits were added after the 2020-03-16 timed run (2026-12-06),
+where two rounds of about 25 s each had nothing the writer could fix. The
+first exit has a cost: since the reviewer's point goes back to the writer
+(below), such a round might have worked the point into a section and passed.
+It is given up, and the reviewer's failing sentence renders flagged.
 
 The writer node knows a correction round by the failed `guardrail` in state.
 It increments `correction_attempts` and passes `commentary.correction_from(...)`
 to the writer. That carries the writer's sections of the text that failed
-(reviewer revisions included) and one line per failed claim: section,
+(reviewer revisions included) and one line per failed claim
+(`commentary.failure_lines`): section,
 sentence, status and reason. The reason is the claim's `note` (checks 4–5)
 or a description built from its fields (checks 1–3, `describe_failure`). A
 failure inside the reviewer's `added_observation` isn't sent back, because
 the new draft is reviewed afresh. If the review that preceded the failed check
 was a `commit`, its `added_observation` goes back as a REVIEWER'S POINT to work
-into the right section (unless it is among the failed claims). Before
+into the right section, in the writer's own words, even if a sentence of it
+also failed the check. Before
 2026-12-06 it was dropped, so each new draft lost it and the reviewer added it
 again, round after round (eval run `20261206T092808Z`). The prompt asks for the commentary
 rewritten with every listed claim fixed or removed, and every other sentence
@@ -1909,7 +1939,8 @@ reducer, so N parallel branches merge cleanly.
 branch go to `write_commentary`. Since T6.3 the run continues
 `write_commentary → review_commentary → guardrail_check`, and since T6.4
 `correction_router` sends a failed check back to `write_commentary` (at most
-`max_corrections` times) or ends the run (§10.5). Every `Send` branch
+`max_corrections` times, and only while a round could change something) or
+ends the run (§10.5). Every `Send` branch
 finishes in the same step, so the writer runs once, after all of them.
 `build_graph`/`run` take `review_log=` (a `ReviewLog` in real runs). With `llm=None`, the default, the graph ends after
 `select_escalations` with `escalations` written and no investigations. So
@@ -2805,7 +2836,11 @@ flattering one.
 | `test_escalated_tickers_populated` | After `select_escalations`, `state["escalated_tickers"]` matches the tickers the router dispatches |
 | `test_evidence_chain_ordering` | Evidence log preserves call order under the reducer |
 | `test_changed_hypothesis_labels` | Scripted mock whose hypothesis changes only after call 2 → call 2 labelled `True`, others `False`; final call before the cap labelled `None` |
-| `test_self_correction_max_retries` | Guardrail failing forever → exactly 2 retries, then renders flagged |
+| `test_self_correction_max_retries` | Guardrail failing differently every round → exactly 2 retries, then renders flagged |
+| `test_repeated_failures_end_the_cycle` | The same failure after a correction round → no second round, renders flagged |
+| `test_failure_only_in_the_observation_runs_no_round` | The 2020-03-16 "This came…" sentence, in the reviewer's observation → no correction round, renders flagged |
+| `test_evidence_figure_near_a_snapshot_value_is_still_cited` | The 2020-03-16 NVDA section: "78.30%" and "0.9206" are matched to the tool results, so the section passes |
+| `test_snapshot_figures_do_not_count_as_citations` | A snapshot figure near, or equal to, a tool result but not quoted as the investigation's finding cites nothing |
 | `test_failed_correction_keeps_the_flagged_text` | A correction round whose writer call fails ends the run on the last checked text, flagged |
 | `test_feedback_names_each_failed_claim` | Each failed claim goes back with its section, sentence and reason; the reviewer's observation doesn't |
 | `test_router_low_sample` | n < 250 → `"zscore"` |
@@ -2995,7 +3030,7 @@ contains duplicates.
 | Investigator repeats identical call | Refusal note returned instead of re-running | Visible in evidence chain |
 | One investigation fails entirely | The `investigate` wrapper catches it and returns a `terminated_by="error"` result for that ticker; other `Send` branches unaffected | That ticker shows "investigation unavailable" |
 | Investigator timeout (60s) | No new LLM call past the deadline; the wrapper stops waiting at it. `terminated_by="error"`; the evidence so far and the latest working hypothesis are kept, as on the cap | Hypothesis shown, marked timed out |
-| Self-correction exhausts 2 retries | Render with guardrail flags | ⚠ badge + retry count |
+| Self-correction exhausts 2 retries, or another round couldn't change anything (§10.5) | Render with guardrail flags | ⚠ badge + retry count |
 | Guardrail finds unverified claims | Render anyway, flagged | ⚠ N unverified claims + detail expander |
 
 The consistent rule: a failure in the LLM half never blocks the quantitative

@@ -77,6 +77,13 @@ investigated asset is ``uncited_evidence``, not ``unverified_number``. A
 direction word in a clause naming tool evidence is about a tool result, so
 check 3 (the snapshot's ``change``) doesn't judge it.
 
+**Citing a figure the snapshot also has.** A figure can be within tolerance
+of a snapshot value and still be the tool result the writer quoted: SPY's
+"78.30%" volatility is within 1% of NVDA's +78.87% ``change.vol_20d``. In a
+sentence that speaks for an investigation, a verified figure that is one of
+the asset's tool results rounded to the precision written is matched to that
+result, so the section cites it (check 4).
+
 **Causal claims** (check 4), one claim per sentence that makes one, in
 this order:
 
@@ -671,26 +678,29 @@ class _Number:
     raw: float
     integer: bool  # written without a decimal point or unit
     signed: int  # -1 / +1 when written with an explicit sign, else 0
+    steps: tuple[float, ...]  # per candidate, one unit of its last written digit
 
 
 def _parse_number(m: re.Match) -> _Number:
     raw = float(m.group("num").replace(",", ""))
     unit = (m.group("unit") or "").strip().lower()
     if unit in ("%", "pp") or unit.startswith("percentage"):
-        cands = (raw / 100,)
+        divisors = (100,)
     elif unit.startswith("b"):
-        cands = (raw / 10_000,)
+        divisors = (10_000,)
     elif unit in ("x", "×"):
-        cands = (raw,)
+        divisors = (1,)
     else:
-        cands = (raw, raw / 100)
+        divisors = (1, 100)
+    cands = tuple(raw / d for d in divisors)
+    step = 10.0 ** -len(m.group("num").partition(".")[2])
     sign = m.group("sign")
     signed = 0 if not sign else (1 if sign == "+" else -1)
     if signed < 0:
         cands = tuple(-c for c in cands)
         raw = -raw
     integer = not unit and "." not in m.group("num")
-    return _Number(m.start(), m.end(), cands, raw, integer, signed)
+    return _Number(m.start(), m.end(), cands, raw, integer, signed, tuple(step / d for d in divisors))
 
 
 def _within(claim: float, truth: float, signed: int, rel_tol: float, abs_floor: float) -> float | None:
@@ -863,26 +873,39 @@ def _speaks_for_investigation(s: str, ctx: _Ctx) -> bool:
     return any(t in tool_names for t in _TOKEN.findall(s))
 
 
+def _tool_results(fam, count_metric, facts: Sequence[Fact]) -> list[Fact]:
+    """The tool results a number read as this metric may be: none for a
+    metric no tool returns."""
+    if count_metric is not None:
+        keys = _EVIDENCE_COUNTS.get(count_metric, ())
+        return [f for f in facts if f.metric[len("evidence.") :] in keys]
+    if fam is not None and fam.name not in _EVIDENCE_FAMILIES:
+        return []
+    return list(facts)
+
+
+def _rounds_to(num: _Number, f: Fact) -> bool:
+    """Whether the figure is ``f`` rounded to the precision it was written with."""
+    if f.exact:
+        return num.integer and abs(num.raw) == f.value
+    return any(
+        _within(c, f.value, num.signed, 0.0, step / 2 + 1e-12) is not None
+        for c, step in zip(num.candidates, num.steps)
+    )
+
+
 def _judge_evidence(num, fam, count_metric, asset, unattributable, ctx: _Ctx):
     """Check 5 for a number the snapshot left unverified (or gave to another
     asset): (asset, status, matched_field) from the tool results, or None."""
-    if count_metric is not None:
-        if count_metric not in _EVIDENCE_COUNTS:
-            return None
-    elif fam is not None and fam.name not in _EVIDENCE_FAMILIES:
-        return None
-
-    def ok(f):
-        return count_metric is None or f.metric[len("evidence.") :] in _EVIDENCE_COUNTS[count_metric]
-
     if asset is None or unattributable:
-        pool = [f for fs in ctx.evidence.values() for f in fs if ok(f)]
+        pool = _tool_results(fam, count_metric, [f for fs in ctx.evidence.values() for f in fs])
         hit = _best(num, pool, ctx.rel_tol, ctx.abs_floor)
         return (hit.asset, "verified", hit.path) if hit else None
-    hit = _best(num, [f for f in ctx.evidence.get(asset, ()) if ok(f)], ctx.rel_tol, ctx.abs_floor)
+    hit = _best(num, _tool_results(fam, count_metric, ctx.evidence.get(asset, ())), ctx.rel_tol, ctx.abs_floor)
     if hit:
         return asset, "verified", hit.path
-    others = [f for t, fs in ctx.evidence.items() if t != asset for f in fs if ok(f)]
+    others = [f for t, fs in ctx.evidence.items() if t != asset for f in fs]
+    others = _tool_results(fam, count_metric, others)
     hit = _best(num, others, ctx.rel_tol, ctx.abs_floor)
     return (asset, "wrong_asset", hit.path) if hit else None
 
@@ -939,7 +962,13 @@ def _sentence_claims(s, section_asset, ctx: _Ctx) -> list[Claim]:
             num, fam, asset, count_metric, facts, rel_tol, abs_floor, inherited
         )
         note = None
-        if status != "verified" and ctx.evidence:
+        if status == "verified":
+            if for_investigation:  # also one of the asset's tool results: cite that
+                results = _tool_results(fam, count_metric, ctx.evidence.get(a, ()))
+                hit = _best(num, [f for f in results if _rounds_to(num, f)], rel_tol, abs_floor)
+                if hit:
+                    metric, field = hit.metric, hit.path
+        elif ctx.evidence:
             unattributable = a is None and asset is not None
             ev = _judge_evidence(num, fam, count_metric, a, unattributable, ctx)
             if ev is not None and (ev[1] == "verified" or status == "unverified_number"):

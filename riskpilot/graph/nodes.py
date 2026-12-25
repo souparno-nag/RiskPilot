@@ -460,6 +460,7 @@ def write_commentary(
             observation=review.added_observation if review and review.verdict == "commit" else None,
         )
         update["correction_attempts"] = attempt
+        update["correction_failures"] = correction.failures
     errors: list[str] = []
     draft = commentary.write_commentary(
         llm,

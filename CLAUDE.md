@@ -110,7 +110,9 @@ What's in place and expected by later tasks:
   no-escalation branch go to `write_commentary` (once per run), then
   `review_commentary` → `guardrail_check` (on the final text);
   `correction_router` sends a failed check back to the writer with the
-  failed claims, at most `max_corrections` (2) times, then the text renders
+  failed claims, at most `max_corrections` (2) times, and not at all when a
+  round couldn't change anything (only the reviewer's observation failed, or
+  the last round's failures repeated; design §10.5), then the text renders
   flagged. Pass `review_log=ReviewLog()` in real runs. In tests, fake the
   guardrail by patching `riskpilot.core.guardrail.verify_commentary` (see
   `tests/test_correction.py`).

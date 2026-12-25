@@ -750,3 +750,69 @@ def test_recent_breach_count_is_evidence(check_with, nvda_market_wide):
     assert report.passed, report.claims
     assert report.claims[0].matched_field == "NVDA.evidence[3].check_breach_clustering.breaches_last_20d"
     assert check_with({"NVDA": text.format(12)}, inv).n_uncited_evidence == 1
+
+
+# --------------------------------------------------------------------------
+# T7.1 finding (1): the 2020-03-16 timed run
+# --------------------------------------------------------------------------
+
+# NVDA's section, verbatim from runs/2020-03-16_20261206T081249Z.json.
+NVDA_0316 = (
+    "NVDA's 20-day volatility is 119.33% and has risen, with a change of +78.87%. "
+    "VaR has understated losses: 39 breaches against 25.2 expected. "
+    "The investigation concluded with high confidence that the move is market-wide, "
+    "with the benchmark comparison putting SPY volatility at 78.30%. "
+    "The peer correlation check found correlation with peers at 0.9206."
+)
+
+
+@pytest.fixture
+def check_0316(snapshot, bt, nvda_market_wide):
+    """The run's NVDA figures: a +78.87% vol change next to SPY's 78.30%, and
+    a Kupiec p of 0.0088 that "0.9206" read as 0.9206% falls within."""
+    nvda = dataclasses.replace(
+        snapshot.per_asset["NVDA"],
+        vol_20d=1.1933139706297882,
+        change={"vol_20d": 0.7886655707730192},
+    )
+    snap = dataclasses.replace(snapshot, per_asset={**snapshot.per_asset, "NVDA": nvda})
+    tests = {**bt, "NVDA": dataclasses.replace(bt["NVDA"], n_breaches=39, p_value_uc=0.008787081330032337)}
+    chain = list(nvda_market_wide.evidence_chain)
+    chain[1] = dataclasses.replace(
+        chain[1], result_values={**chain[1].result_values, "corr_current": 0.9206187195596277}
+    )
+    inv = dataclasses.replace(nvda_market_wide, evidence_chain=chain)
+
+    def run(text):
+        return verify_commentary({"NVDA": text}, snap, tests, investigations=[inv])
+
+    return run
+
+
+def test_evidence_figure_near_a_snapshot_value_is_still_cited(check_0316):
+    report = check_0316(NVDA_0316)
+    assert report.passed, [c for c in report.claims if c.status != "verified"]
+    matched = {round(c.parsed_value, 4): c.matched_field for c in report.claims if c.parsed_value is not None}
+    assert matched[0.783] == "NVDA.evidence[0].compare_to_benchmark.benchmark_vol"
+    assert matched[0.9206] == "NVDA.evidence[1].check_peer_correlation.corr_current"
+    # The same section's snapshot figures stay snapshot figures.
+    assert matched[0.7887] == "NVDA.change.vol_20d"
+    assert matched[1.1933] == "NVDA.vol_20d"
+
+
+@pytest.mark.parametrize(
+    "figure_sentence",
+    [
+        # The snapshot's change is within 1% of SPY's volatility but isn't it.
+        "The investigation found the move market-wide, with volatility up 78.87%.",
+        # ticker_vol equals the snapshot's vol_20d, but this sentence doesn't
+        # speak for the investigation.
+        "NVDA's 20-day volatility is 119.33%. The move was market-wide.",
+    ],
+)
+def test_snapshot_figures_do_not_count_as_citations(check_0316, figure_sentence):
+    report = check_0316(figure_sentence)
+    assert not report.passed
+    assert [c.note for c in report.claims if c.status != "verified"] == [
+        "cites no figure from NVDA's evidence chain"
+    ]

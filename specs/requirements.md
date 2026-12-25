@@ -572,7 +572,8 @@ counted as unhelpful.
 ### 4.6a Self-correcting writer loop *(cheap add-on, reuses cycle machinery)*
 When the guardrail (§4.9) fails, route back to the Commentary Writer with the
 specific failed claims and instructions to correct them — maximum 2 retries,
-then render with failures flagged as before. This is a second genuine cycle,
+then render with failures flagged as before. It stops sooner when another round
+couldn't change anything (design §10.5). This is a second genuine cycle,
 nearly free once the Investigator's loop infrastructure exists. It is a
 correction loop, not judgment; describe it as such.
 ### 4.7 Commentary Writer Agent

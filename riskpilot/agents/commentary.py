@@ -59,6 +59,7 @@ __all__ = [
     "MAX_FIGURES",
     "MAX_SENTENCES",
     "correction_from",
+    "failure_lines",
     "describe_failure",
     "length_problems",
     "PROMPT_PATH",
@@ -316,10 +317,7 @@ class Correction:
     observation: str | None = None  # the reviewer's `commit` observation, if any
 
     def render(self) -> str:
-        failures = "\n".join(f"- {f}" for f in self.failures) or (
-            "- none in your sections: only the reviewer's added observation failed. "
-            "Return your commentary unchanged."
-        )
+        failures = "\n".join(f"- {f}" for f in self.failures)
         return (
             f"\nCORRECTION {self.attempt} of {self.max_attempts}\n"
             "Your previous commentary failed an automatic fact check against DATA. Each\n"
@@ -333,12 +331,27 @@ class Correction:
                 "\nREVIEWER'S POINT\nA reviewer found this missing from your previous commentary:\n"
                 f'"{self.observation}"\n'
                 "Work it into the section it belongs to, in your own words and with DATA's\n"
-                "figures, within the length limits. Leave it out only if it is among the\n"
-                "failed claims above.\n"
+                "figures, within the length limits.\n"
                 if self.observation
                 else ""
             )
         )
+
+
+def failure_lines(report: GuardrailReport, sections: Mapping[str, str]) -> tuple[str, ...]:
+    """One line per failed claim found in ``sections``: section, sentence,
+    status and reason. A claim in none of them is left out."""
+    lines: list[str] = []
+    for c in report.claims:
+        if c.status == "verified":
+            continue
+        section = next((k for k, text in sections.items() if c.sentence in text), None)
+        if section is None:
+            continue  # the reviewer's observation
+        line = f'[{section}] "{c.sentence}": {c.status}: {describe_failure(c)}'
+        if line not in lines:
+            lines.append(line)
+    return tuple(lines)
 
 
 def correction_from(
@@ -361,17 +374,7 @@ def correction_from(
     it again, round after round (eval run 20261206T092808Z).
     """
     sections = {k: v for k, v in final.items() if k == "portfolio_summary" or k in tickers}
-    lines: list[str] = []
-    for c in report.claims:
-        if c.status == "verified":
-            continue
-        section = next((k for k, text in sections.items() if c.sentence in text), None)
-        if section is None:
-            continue  # the reviewer's observation
-        line = f'[{section}] "{c.sentence}": {c.status}: {describe_failure(c)}'
-        if line not in lines:
-            lines.append(line)
-    return Correction(attempt, max_attempts, sections, tuple(lines), observation or None)
+    return Correction(attempt, max_attempts, sections, failure_lines(report, sections), observation or None)
 
 
 # --------------------------------------------------------------------------

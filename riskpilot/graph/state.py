@@ -80,6 +80,8 @@ class RiskPilotState(TypedDict, total=False):
     guardrail: Optional[GuardrailReport]  # checks final_commentary
     correction_attempts: int  # self-correction rounds run (T6.4); the
     # cap is max_corrections in config (2)
+    correction_failures: tuple[str, ...]  # the failed claims the last round
+    # was sent; the same ones again end the cycle
     correction_failed: Optional[str]  # a correction round's writer call
     # failed: the run ends on the last checked text, flagged
 

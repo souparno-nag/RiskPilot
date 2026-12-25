@@ -8,7 +8,7 @@
                                                        └─ zscore ∥ iforest
     → merge_anomalies → select_escalations ─escalation_router─┬─ none ──────────────────┐
                                                               └─ Send ×N → investigate ─┴→ write_commentary
-    → review_commentary ─after_review→ guardrail_check ─correction_router─┬─ passed / cap reached → END
+    → review_commentary ─after_review→ guardrail_check ─correction_router─┬─ passed / cap / no fix → END
            ▲                                                             └─ failed → write_commentary (again)
            └─ (after_writer: a failed correction call → END)
     after_writer / after_review also end the run once the whole-run budget
@@ -21,7 +21,8 @@ stages (once, after all of them) run only when `build_graph` is given an
 call unless asked to. ``guardrail_check`` checks the final text (draft plus
 the reviewer's changes). On a failure ``correction_router`` sends the run
 back to the writer with the failed claims, at most ``max_corrections`` (2)
-times; after that the text renders flagged (§10.5, T6.4).
+times; after that, or once another round couldn't change anything, the text
+renders flagged (§10.5, T6.4).
 
 Headless run (real data through yfinance and the parquet cache)::
 

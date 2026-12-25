@@ -12,7 +12,7 @@ import json
 
 import pytest
 from test_commentary import GOOD, anomalies, bt, nvda, snapshot  # noqa: F401  (fixtures)
-from test_fanout import AS_OF, TickerLLM, cfg, make_fetch, no_network  # noqa: F401  (fixtures)
+from test_fanout import AS_OF, TickerLLM, cfg, make_fetch, no_network, reply  # noqa: F401  (fixtures)
 
 from riskpilot.agents import commentary, reviewer
 from riskpilot.core import guardrail as core_guardrail
@@ -33,22 +33,28 @@ def report(passed: bool) -> GuardrailReport:
 
 class FakeGuardrail:
     """Scripted results, one per check of the final text; the last repeats.
-    Draft-only checks (for the review log) don't run: no log is passed."""
+    Each failure quotes a new figure, so a round never repeats the last one's
+    (which would end the cycle) unless ``same`` is set. Draft-only checks (for
+    the review log) don't run: no log is passed."""
 
-    def __init__(self, *passed: bool):
+    def __init__(self, *passed: bool, same: bool = False):
         self.passed = list(passed)
+        self.same = same
         self.calls = 0
 
     def __call__(self, sections, *args, **kwargs):
         i = min(self.calls, len(self.passed) - 1)
         self.calls += 1
-        return report(self.passed[i])
+        if self.passed[i] or self.same:
+            return report(self.passed[i])
+        claim = dataclasses.replace(FAILED_CLAIM, parsed_value=(36 + self.calls) / 1000)
+        return dataclasses.replace(report(False), claims=[claim])
 
 
 @pytest.fixture
 def fake_guardrail(monkeypatch):
-    def install(*passed):
-        fake = FakeGuardrail(*passed)
+    def install(*passed, **kwargs):
+        fake = FakeGuardrail(*passed, **kwargs)
         monkeypatch.setattr(core_guardrail, "verify_commentary", fake)
         return fake
 
@@ -69,7 +75,7 @@ def stages(names):
 
 
 def test_self_correction_max_retries(cfg, tmp_path, fake_guardrail):
-    """A guardrail that fails forever: exactly 2 retries, then the run ends and
+    """A guardrail that fails differently every round: exactly 2 retries, then the run ends and
     the final text renders flagged."""
     fake = fake_guardrail(False)
     llm = TickerLLM()
@@ -85,9 +91,9 @@ def test_self_correction_max_retries(cfg, tmp_path, fake_guardrail):
     first, retry1, retry2 = llm.commentary_prompts
     assert "CORRECTION" not in first
     assert "CORRECTION 1 of 2" in retry1 and "CORRECTION 2 of 2" in retry2
-    for retry in (retry1, retry2):
+    for retry, figure in ((retry1, "0.037 (3.70%)"), (retry2, "0.038 (3.80%)")):
         # The specific failed claim goes back, with its section, sentence and reason.
-        assert '[portfolio_summary] "Portfolio.": unverified_number: the figure 0.037 (3.70%) is not in DATA' in retry
+        assert f'[portfolio_summary] "Portfolio.": unverified_number: the figure {figure} is not in DATA' in retry
         assert "PREVIOUS COMMENTARY (section name → text)" in retry
 
     final = graph.invoke(initial_state(cfg, AS_OF))
@@ -173,11 +179,66 @@ def test_review_log_line_per_round(cfg, tmp_path, fake_guardrail):
 
 
 def test_correction_router(cfg):
+    def route(passed, attempts=0, **extra):
+        state = {"guardrail": report(passed), "correction_attempts": attempts,
+                 "final_commentary": {"portfolio_summary": "Portfolio."}, **extra}  # fmt: skip
+        return correction_router(state, cfg)
+
     assert correction_router({}, cfg) == "end"  # no draft, no check
-    assert correction_router({"guardrail": report(True)}, cfg) == "end"
-    assert correction_router({"guardrail": report(False), "correction_attempts": 0}, cfg) == "write_commentary"
-    assert correction_router({"guardrail": report(False), "correction_attempts": 1}, cfg) == "write_commentary"
-    assert correction_router({"guardrail": report(False), "correction_attempts": 2}, cfg) == "end"
+    assert route(True) == "end"
+    assert route(False) == "write_commentary"
+    assert route(False, 1) == "write_commentary"
+    assert route(False, 2) == "end"
+    # The failure isn't in any of the writer's sections.
+    assert route(False, final_commentary={"portfolio_summary": "Other."}) == "end"
+    sent = commentary.failure_lines(report(False), {"portfolio_summary": "Portfolio."})
+    assert route(False, 1, correction_failures=sent) == "end"  # the same again
+    assert route(False, 1, correction_failures=("something else",)) == "write_commentary"
+
+
+def test_repeated_failures_end_the_cycle(cfg, tmp_path, fake_guardrail):
+    """The writer is told once; the same failure coming back ends the run."""
+    fake_guardrail(False, same=True)
+    llm = TickerLLM()
+    final = build_graph(cfg, fetch=make_fetch(tmp_path), llm=llm).invoke(initial_state(cfg, AS_OF))
+    assert len(llm.commentary_prompts) == 2 and final["correction_attempts"] == 1
+    assert final["guardrail"].passed is False and final["final_commentary"] is not None
+
+
+# The reviewer's observation on 2020-03-16, verbatim: a sentence starting with a
+# pronoun names no data, so check 4 fails it, and the writer can't edit it.
+OBSERVATION_0316 = (
+    "On 2020-03-16 every holding posted a large loss: NVDA -20.40%, JPM -16.21%, MSFT -15.95%, "
+    "AAPL -13.77% and XOM -10.01%. This came alongside portfolio volatility of 29.78%, which rose "
+    "with a change of +7.58%."
+)
+
+
+class CommittingLLM(TickerLLM):
+    def call(self, prompt, *, stage, errors=None):
+        if stage == "reviewer":
+            self.reviewer_prompts.append(prompt)
+            return reply({"verdict": "commit", "reasoning": "omitted", "added_observation": OBSERVATION_0316})
+        return super().call(prompt, stage=stage, errors=errors)
+
+
+def test_failure_only_in_the_observation_runs_no_round(cfg, tmp_path, monkeypatch):
+    """The real check 4 on the reviewer's sentence: no correction round."""
+    real = core_guardrail.verify_commentary
+
+    def observation_only(sections, snapshot, *args, **kwargs):
+        # The fake run's figures aren't 2020-03-16's, so check that sentence alone.
+        sentence = sections[reviewer.ADDED_OBSERVATION].split(". This ")[1]
+        return real({reviewer.ADDED_OBSERVATION: f"This {sentence}"}, snapshot, *args, **kwargs)
+
+    monkeypatch.setattr(core_guardrail, "verify_commentary", observation_only)
+    llm = CommittingLLM()
+    final = build_graph(cfg, fetch=make_fetch(tmp_path), llm=llm).invoke(initial_state(cfg, AS_OF))
+    causal = [c for c in final["guardrail"].claims if c.status == "unsupported_causal"]
+    assert [c.note for c in causal] == ['relational claim: "This came" names no figure or metric in the data']
+    assert len(llm.commentary_prompts) == 1 and len(llm.reviewer_prompts) == 1
+    assert final["correction_attempts"] == 0 and final["guardrail"].passed is False
+    assert final["final_commentary"][reviewer.ADDED_OBSERVATION] == OBSERVATION_0316
 
 
 def test_feedback_names_each_failed_claim(snapshot, bt, anomalies, nvda):
@@ -204,7 +265,7 @@ def test_feedback_names_each_failed_claim(snapshot, bt, anomalies, nvda):
     )
     text = c.render()
     assert text.startswith("\nCORRECTION 1 of 2\n") and "9.99%" not in text
-    # Only the reviewer's observation failed: the writer is told so.
+    # Only the reviewer's observation failed: nothing to send (the router ends the run).
     only_obs = core_guardrail.verify_commentary(
         {**dict(GOOD["per_asset"]), "portfolio_summary": GOOD["portfolio_summary"],
          reviewer.ADDED_OBSERVATION: "AAPL's VaR is 9.99%."},
@@ -213,7 +274,7 @@ def test_feedback_names_each_failed_claim(snapshot, bt, anomalies, nvda):
     c = commentary.correction_from(only_obs, {**GOOD["per_asset"], "portfolio_summary": "P",
                                               reviewer.ADDED_OBSERVATION: "AAPL's VaR is 9.99%."},
                                    ["AAPL", "MSFT", "NVDA"], attempt=2, max_attempts=2)  # fmt: skip
-    assert c.failures == () and "only the reviewer's added observation failed" in c.render()
+    assert c.failures == ()
 
 
 def test_correction_feedback_reaches_the_prompt(snapshot):

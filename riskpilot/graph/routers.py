@@ -25,6 +25,8 @@ from langgraph.types import Send
 
 from riskpilot.adapters.config_loader import RiskPilotConfig
 from riskpilot.adapters.market_data import is_stale
+from riskpilot.agents.commentary import failure_lines
+from riskpilot.agents.reviewer import ADDED_OBSERVATION
 from riskpilot.core.returns import short_holdings
 from riskpilot.graph.state import InvestigationState, RiskPilotState
 from riskpilot.models import Escalation, MarketPanel
@@ -215,10 +217,24 @@ def correction_router(state: RiskPilotState, cfg: RiskPilotConfig) -> str:
     while ``correction_attempts`` is below ``max_corrections``. A passed
     check, no check (no draft), or the cap reached ends the run; at the cap
     the final text renders with the guardrail's flags. Deterministic.
+
+    It also ends, flagged, when another round couldn't change anything: no
+    failed claim is in the writer's sections (only the reviewer's added
+    observation failed), or those that are repeat exactly what the last round
+    was sent (``correction_failures``), so the writer didn't or couldn't fix
+    them.
     """
     report = state.get("guardrail")
     if report is None or report.passed:
         return "end"
     if state.get("correction_attempts", 0) >= cfg.thresholds.max_corrections:
+        return "end"
+    sections = {k: v for k, v in state["final_commentary"].items() if k != ADDED_OBSERVATION}
+    failures = failure_lines(report, sections)
+    if not failures:
+        logger.info("no correction: only the reviewer's added observation failed")
+        return "end"
+    if set(failures) == set(state.get("correction_failures") or ()):
+        logger.info("no further correction: the last round's failures repeated")
         return "end"
     return "write_commentary"

@@ -490,9 +490,14 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Done-when, checked offline: `test_page_stops_waiting_at_the_budget` holds an investigator call open, and the stream already has the snapshot, backtest and escalations; `test_stream_view_matches_the_final_state` has `compute_risk` finishing before any investigation. Not yet seen on a live run.
 > Done-when, live: in every timed run the deterministic half finished at 0.5 s while the investigations ran to 18–30 s, through the same `graph.stream` events the dashboard draws from. Not yet watched in the browser.
 > Done: the user's `streamlit run app/dashboard.py` Run on 2020-03-20 showed the metrics while investigations continued (confirmed 2026-12-06), closing T7.1.
-> Findings from the timed runs, for follow-up (not fixed here):
+> Findings from the timed runs, for follow-up (both fixed 2026-12-25, below):
 >   (1) **Guardrail misreading (check 4).** On 2020-03-16, NVDA's "the benchmark comparison putting SPY volatility at 78.30%" failed as `unsupported_causal` ("cites no figure from NVDA's evidence chain"), although 78.30% is NVDA's own `compare_to_benchmark` result. Likely cause: 78.30% is within the 1% tolerance of NVDA's snapshot `change.vol_20d` (+78.87%), so the number is matched as snapshot data, not evidence. MSFT's identical sentence passed, since MSFT's change is +76.73%. The writer can't fix this, so both correction rounds were wasted on it.
 >   (2) **Correction rounds that can't help.** Also on 2020-03-16, the reviewer's added observation ("This came alongside portfolio volatility of 29.78%…") failed check 4: a sentence starting with a pronoun names no data. `correction_from` leaves the observation out (the writer can't fix the reviewer's text), so the writer is told to return its commentary unchanged, and each round costs about 25 s. A round whose only failures are in the reviewer's observation, or that repeats the last round's failures exactly, could end the run instead.
+>
+> **Fixed 2026-12-25** (design §10.5):
+>   (1) In a sentence that speaks for an investigation, a figure that is a tool result rounded to the precision written is matched to the evidence, even when a snapshot value is within tolerance. NVDA's "0.9206" had the same fault as "78.30%": it matched the Kupiec p-value 0.0088.
+>   (2) `correction_router` ends the run when no failed claim is in the writer's sections, or when those failures repeat what the last round was sent. The first case gives up the chance that a round would work the reviewer's point into a section.
+> Tests: the four named in design §15; 471 pass. Replaying the stored 2020-03-16 text offline, NVDA's section passes and only the reviewer's "This came…" sentence still fails. No live run since.
 
 > The investigation panel is the demo. It makes the agent's reasoning inspectable instead of asking anyone to trust a paragraph.
 
