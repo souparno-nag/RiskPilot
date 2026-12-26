@@ -35,7 +35,8 @@ checks 4–5) is done; T6.1 (commentary writer, one live smoke run by the
 user) is done too. T6.3 (reviewer; planted-error harness run live by the
 user: 10/10 caught, 9/10 fixed, 0/2 false alarms) and T6.4 (self-correction
 cycle, tested with a fake writer and guardrail) are done, so Phase 6 is
-complete. T4.4 (LLM provider per use, added 2026-12-06) is done,
+complete. T6.5 (check 1 false accepts from bare numbers) is done
+(2026-12-26). T4.4 (LLM provider per use, added 2026-12-06) is done,
 confirmed by the user's real `claude-cli` smoke call. In Phase 7, T7.1
 (dashboard) is done (browser run confirmed by the user), so with T7.2
 Phase 7 is complete. In Phase 8, T8.1 (README) is done; T8.2 is uncommitted interview notes; a v2 eval run of the

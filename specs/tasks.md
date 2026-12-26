@@ -459,11 +459,18 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Built: `correction_router` (deterministic) after `guardrail_check`; the writer node's correction mode (`commentary.correction_from` / `describe_failure` / `Correction`); `after_writer` ends the run when a correction's writer call fails, keeping the last checked text flagged (`correction_failed`). `max_corrections: 2` is in config/thresholds.yaml. The review log gets one line per round (`correction_attempt`). Design §4, §9, §10.5, §15 and §16 updated. No real calls: the cycle hasn't run on the live model yet.
 
 ### T6.5 Guardrail check 1: no false accepts from bare numbers (added 2026-12-25)
-- [~] A bare number (no % sign) is tried as a percentage only where the metric it is matched to is a fraction, never against plain-number fields (p-values, correlations, ratios, scores)
-- [ ] A metric inherited from an earlier clause doesn't widen the match to any small value for that ticker: the figure must still match that metric's own value
-- [ ] Tests: a wrong figure that today passes (e.g. "0.92" read as 0.92% and matched to a p-value) is rejected; the guardrail still passes the stored live drafts and the T6.3 planted-error base draft
+- [x] A bare number (no % sign) is tried as a percentage only where the metric it is matched to is a fraction, never against plain-number fields (p-values, correlations, ratios, scores)
+- [x] A metric inherited from an earlier clause doesn't widen the match to any small value for that ticker: the figure must still match that metric's own value
+- [x] Tests: a wrong figure that today passes (e.g. "0.92" read as 0.92% and matched to a p-value) is rejected; the guardrail still passes the stored live drafts and the T6.3 planted-error base draft
 
 > Found 2026-12-25 while fixing the T7.1 findings (a18cc27): check 1 can accept a wrong figure. A bare "0.92" is also tried as 0.92%, and when its metric comes from an earlier clause it can match any small value for that ticker, such as a p-value. A false accept is worse than a false reject: it lets an unverified number reach the reader. Do this before the v2 eval run.
+>
+> **Built 2026-12-26** (design §10.5). 499 tests pass, no real calls. The new wrong-figure tests were also run against the old guardrail, where those figures passed.
+> - Replayed offline, 68 stored live texts (`runs/`, the smoke log, the v1 eval's drafts): 64 pass before and after, none changed verdict. Five claims now match a different, correct field.
+> - Removing the widening had hidden gaps behind it, so these readings were added: "score" as the anomaly score, "p 0.02" as a p-value, a bare "at 99%" label, the window a clause names for a borrowed volatility, and figures listed against holdings.
+> - Beyond the task's wording: a bare number with no metric named is now read only as written.
+> - Still open: an explicit `%` figure can match a plain field within `abs_floor`.
+> - Found, not fixed: `eval/planted_errors.py --as-of 2020-03-20` takes the newest logged investigations, not the ones the base draft was written from, so the base now fails its own check (JPM's hypothesis changed) and the harness would stop (seen in an offline replay; it did so before this task too).
 
 ---
 

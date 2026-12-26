@@ -816,3 +816,89 @@ def test_snapshot_figures_do_not_count_as_citations(check_0316, figure_sentence)
     assert [c.note for c in report.claims if c.status != "verified"] == [
         "cites no figure from NVDA's evidence chain"
     ]
+
+
+# --------------------------------------------------------------------------
+# T6.5: no false accepts from bare numbers
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def check_small(snapshot, bt):
+    """NVDA's Kupiec p-value is 0.0092, which "0.92" read as 0.92% matches."""
+    tests = {**bt, "NVDA": dataclasses.replace(bt["NVDA"], p_value_uc=0.0092)}
+    anomaly = AnomalyRecord(
+        ticker="NVDA", observed_on=dt.date(2020, 3, 16), method="zscore", metric="return",
+        value=-0.0512, score=4.1, severity="high", agreement="zscore_only",
+    )  # fmt: skip
+
+    def run(text):
+        return verify_commentary({"NVDA": text}, snapshot, tests, [anomaly])
+
+    return run
+
+
+# Each figure is 100 times a plain-number field (or a field of another metric),
+# and each sentence passed before T6.5.
+WRONG_BARE_FIGURES = [
+    "NVDA's Kupiec p-value is 0.92.",  # p_value_uc 0.0092
+    "NVDA's peer correlation check found correlation with peers at 0.92.",  # the same, inherited
+    "The correlation between AAPL and NVDA is 48.",  # correlation 0.48
+    "NVDA's excess kurtosis is 680.",  # kurtosis 6.8
+    "NVDA's anomaly score is 410.",  # z-score 4.1
+]
+
+
+@pytest.mark.parametrize("sentence", WRONG_BARE_FIGURES)
+def test_bare_number_is_not_a_percentage_of_a_plain_field(check_small, sentence):
+    assert statuses(check_small(sentence))[-1] != "verified"
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "NVDA's 95% VaR is 3.10.",  # a fraction: the percentage reading stands
+        "NVDA's 95% VaR is 0.031.",
+        "NVDA's 20-day volatility is 42.13.",
+        "NVDA's Kupiec p-value is 0.0092.",  # a plain number, as written
+        "NVDA's 27 breaches are independent (p 0.17).",  # "p 0.17" names the p-value
+        "NVDA's most severe anomaly is a return of -5.12% on 2020-03-16, with a score of 4.10.",
+    ],
+)
+def test_right_figures_still_pass(check_small, sentence):
+    report = check_small(sentence)
+    assert report.passed, report.claims
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # NVDA's 20-day volatility, its kurtosis, and its 95% VaR read as the 99%.
+        "NVDA's 95% VaR is 3.10%, and it posted 42.13%.",
+        "NVDA's breaches number 27, with a figure of 6.8 besides.",
+        "Portfolio VaR at 95% stands at 1.87% and at 99% at 1.87%.",
+    ],
+)
+def test_inherited_metric_does_not_widen(check_small, sentence):
+    assert statuses(check_small(sentence))[-1] == "unverified_number"
+
+
+def test_borrowed_volatility_takes_its_clauses_window(check):
+    assert check({"NVDA": "Its 20-day volatility is 42.13% vs. 38.5% over 60 days."}).passed
+    assert not check({"NVDA": "Its 20-day volatility is 42.13% vs. 38.5%."}).passed
+
+
+def test_listed_figures_pair_with_listed_holdings(check):
+    right = "AAPL, MSFT and NVDA show 24, 22 and 27 breaches."
+    assert check(right).passed
+    swapped = check("AAPL, MSFT and NVDA show 22, 24 and 27 breaches.")
+    assert [(c.asset, c.status) for c in swapped.claims] == [
+        ("AAPL", "wrong_asset"), ("MSFT", "wrong_asset"), ("NVDA", "verified"),
+    ]  # fmt: skip
+
+
+def test_bare_number_without_a_metric_is_read_as_written(check):
+    """No metric named: "24" is not MSFT's 0.24 volatility."""
+    assert not check({"MSFT": "MSFT shows 24."}).passed  # nor AAPL's 24 breaches, its own
+    assert check({"MSFT": "MSFT shows 0.24."}).passed
+    assert check({"MSFT": "MSFT shows 24%."}).passed

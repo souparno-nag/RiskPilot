@@ -17,14 +17,17 @@ exactly. Everything else matches with the hybrid tolerance
 ``|claim - truth| <= max(rel_tol·|truth|, abs_floor)``.
 
 **Reading a number** (check 1). ``42.1%`` and ``42.1 pp`` → 0.421, ``45 bps``
-→ 0.0045, ``1.6x`` → 1.6, and a bare ``0.62`` or ``2.1`` tries both
-scales (as written and ÷100). Magnitudes are compared, because the sign is
-usually in the words ("fell 2.3%", "a 2.1% loss"); an explicit ``-``/``+``
+→ 0.0045, ``1.6x`` → 1.6. A bare ``0.62`` or ``2.1`` is read as
+written, and also ÷100 but only against a field that is a fraction (VaR,
+volatility, a return, a rate, a weight), never a plain number (p-value,
+statistic, correlation, ratio, score). Magnitudes are compared, because the
+sign is usually in the words ("fell 2.3%", "a 2.1% loss"); an explicit ``-``/``+``
 must also agree with the truth's sign. Not claims at all (the ignore-list):
 
 - labels: the confidence in "95% VaR", "VaR at 99%", "95% confidence".
   A plain "VaR" in a sentence labelled "99% confidence"/"99% level" is
-  the 99% VaR;
+  the 99% VaR, and after a bare "at 99%" it is too ("VaR at 95% is 3.28%
+  and at 99% is 5.25%");
 - dates (``2020-03-18``, ``March 18, 2020``) and years 1900–2100;
 - the annualization factor 252;
 - window and duration phrasing: ``20-day``, ``60d``, ``20 sessions``,
@@ -36,9 +39,9 @@ breaches", "504 observations", "504 test days") fixes it; otherwise a
 metric word directly after it ("4.2σ", "25.2 expected", "42% volatility");
 otherwise the nearest metric word before it in its clause, then after it in
 the clause, then before it anywhere in the sentence. A metric inherited from
-an earlier clause is a weaker reading, so any field of the same asset may
-also match ("volatility is 42.1%, versus 38.5% over 60 days"). No metric
-word at all means any field of the asset may match.
+an earlier clause binds like any other: the figure must match that metric's
+own value (a borrowed volatility takes the window its own clause names, as in
+"38.5% over 60 days"). No metric word at all means any field of the asset may match.
 
 **Which asset** (check 2): the nearest ticker or "portfolio" before the
 number in its clause, then after it in the clause, then before it in the
@@ -47,6 +50,9 @@ after it in the sentence; with none, the portfolio. A metric that exists
 only at portfolio level (diversification benefit) is the portfolio's
 whatever the asset; one that exists only per asset (kurtosis), mentioned
 with no ticker, is unattributable (``asset=None``) and may match any asset.
+A list of figures ("0.1, 0.2 and 0.3") after a list of as many holdings pairs
+with them in order, and a count noun after the last one is every figure's
+("24, 22 and 27 breaches").
 
 **Verdict for a number**: it matches the asset's own value for that metric
 (level or change) → ``verified``. Otherwise it matches another asset's (or
@@ -119,7 +125,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from riskpilot.models import (
     AnomalyRecord,
@@ -134,6 +140,7 @@ __all__ = [
     "ABS_FLOOR",
     "EVENT_WORDS",
     "EXPLANATORY",
+    "PERCENT_RESULTS",
     "RELATIONAL",
     "REL_TOL",
     "Fact",
@@ -149,6 +156,20 @@ REL_TOL = 0.01  # thresholds.yaml guardrail_rel_tol; the node passes the config 
 ABS_FLOOR = 0.0005  # 0.05 percentage points (§10.5)
 PORTFOLIO_SECTION = "portfolio_summary"
 
+# The tool results that are fractions, which the writer's DATA shows as
+# percentages (`agents.commentary`).
+PERCENT_RESULTS = frozenset(
+    "ticker_vol benchmark_vol benchmark_baseline_vol ticker_return benchmark_return "
+    "vol_10d vol_20d vol_60d baseline_10d baseline_20d baseline_60d pattern_return pattern_vol "
+    "analog_return analog_vol subsequent_20d_vol mean_outcome max_dd worst_single_day".split()
+)
+# Every fact metric that is a fraction (``change.`` and ``evidence.`` aside).
+_FRACTIONS = frozenset(
+    "var_95 var_99 vol_20d vol_60d latest_return weight breach_rate expected_breach_rate "
+    "portfolio_var_95 portfolio_var_99 portfolio_var_95_vcv vcv_divergence portfolio_vol "
+    "diversification_benefit anomaly.return anomaly.vol_20d".split()
+)
+
 
 # --------------------------------------------------------------------------
 # Ground truth
@@ -162,6 +183,15 @@ class Fact:
     value: float
     path: str  # where it came from, reported as Claim.matched_field
     exact: bool = False  # counts: equality, not tolerance
+
+    @property
+    def fraction(self) -> bool:
+        """Whether a percentage can mean this value. P-values, statistics,
+        correlations, ratios, scores and counts are plain numbers."""
+        if self.metric.startswith("evidence."):
+            key = self.metric[len("evidence.") :]
+            return key in PERCENT_RESULTS or key == "worst_day_share"
+        return self.metric.removeprefix("change.") in _FRACTIONS
 
 
 _ASSET_FIELDS = ("var_95", "var_99", "vol_20d", "vol_60d", "latest_return", "excess_kurtosis")
@@ -334,7 +364,7 @@ _FAMILIES: tuple[_Family, ...] = (
     _fam("observations", r"\bobservations?\b|\bn_observations\b", ("n_observations",)),
     _fam("kupiec", r"\bkupiec\b", ("p_value_uc", "lr_uc")),
     _fam("christoffersen", r"\bchristoffersen\b|\bindependence\s+test\b", ("p_value_ind", "lr_ind")),
-    _fam("p_value", r"\bp[- ]?values?\b|\bp(?=\s*[=<>])", ("p_value_uc", "p_value_ind")),
+    _fam("p_value", r"\bp[- ]?values?\b|\bp(?=\s*[=<>]|\s+0?\.\d)", ("p_value_uc", "p_value_ind")),
     _fam("lr", r"\blikelihood[- ]ratios?\b|\blr(?:_uc|_ind)?\b", ("lr_uc", "lr_ind")),
     _fam(
         "vol_60d",
@@ -382,7 +412,7 @@ _FAMILIES: tuple[_Family, ...] = (
     _fam(
         "zscore",
         r"\bz[- ]?scores?\b|σ|\bsigmas?\b|\bstandard\s+deviations?\b"
-        r"|\b(?:anomaly|isolation[- ]forest|iforest)\s+scores?\b",
+        r"|\b(?:(?:anomaly|isolation[- ]forest|iforest)\s+)?scores?\b",
         ("anomaly.score",),
     ),
     _fam("return", r"\b(?:log\s+)?returns?\b|\bmoves?\b|\bmoved\b", ("latest_return", "anomaly.return")),
@@ -629,6 +659,47 @@ def _asset_mentions(s: str, tickers: Sequence[str]) -> list[_Span]:
     return sorted(spans, key=lambda x: x.start)
 
 
+# A volatility window named in a clause: "38.5% over 60 days".
+_VOL_WINDOW = re.compile(r"\b(20|60)[- ]?(?:days?|d|sessions?)\b", re.I)
+
+_LIST_SEPARATOR = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+")
+
+
+def _lists(s: str, spans: Sequence[tuple[int, int, object]]) -> list[list[tuple[int, int, object]]]:
+    """The runs of ``spans`` written as a list: "a, b and c"."""
+    runs: list[list] = []
+    for span in spans:
+        if runs and _LIST_SEPARATOR.fullmatch(s[runs[-1][-1][1] : span[0]]):
+            runs[-1].append(span)
+        else:
+            runs.append([span])
+    return [r for r in runs if len(r) > 1 and "and" in s[r[-2][1] : r[-1][0]]]
+
+
+def _count_noun(s: str, pos: int) -> str | None:
+    return next((metric for p, metric in _COUNT_NOUNS if p.match(s, pos)), None)
+
+
+def _respective(s: str, assets: Sequence[_Span], taken: list[tuple[int, int]]) -> dict[int, tuple]:
+    """Number position → (holding, count metric), for "MSFT, NVDA and JPM ...
+    1, 2 and 3 breaches": a list of figures pairs in order with the nearest
+    list of as many holdings before it, and a count noun after the last figure
+    is every figure's."""
+    holdings = _lists(s, [(a.start, a.end, a.value) for a in assets if a.value is not None])
+    numbers = [
+        (m.start(), m.end(), None)
+        for m in _NUMBER.finditer(s)
+        if not _masked(m.start("num"), m.end("num"), taken)
+    ]
+    out: dict[int, tuple] = {}
+    for run in _lists(s, numbers):
+        named = [h for h in holdings if len(h) == len(run) and h[-1][1] <= run[0][0]]
+        if named:
+            noun = _count_noun(s, run[-1][1])
+            out.update({n[0]: (h[2], noun) for n, h in zip(run, named[-1])})
+    return out
+
+
 def _clause_bounds(s: str, pos: int) -> tuple[int, int]:
     start, end = 0, len(s)
     for m in _CLAUSE_BREAK.finditer(s):
@@ -679,6 +750,13 @@ class _Number:
     integer: bool  # written without a decimal point or unit
     signed: int  # -1 / +1 when written with an explicit sign, else 0
     steps: tuple[float, ...]  # per candidate, one unit of its last written digit
+    bare: bool  # no unit: the second candidate reads it as a percentage
+
+    def readings(self, f: Fact) -> list[tuple[float, float]]:
+        """The (candidate, step) pairs that may be compared with ``f``: a
+        bare number's percentage reading only when ``f`` is a fraction."""
+        pairs = list(zip(self.candidates, self.steps))
+        return pairs[:1] if self.bare and not f.fraction else pairs
 
 
 def _parse_number(m: re.Match) -> _Number:
@@ -700,7 +778,8 @@ def _parse_number(m: re.Match) -> _Number:
         cands = tuple(-c for c in cands)
         raw = -raw
     integer = not unit and "." not in m.group("num")
-    return _Number(m.start(), m.end(), cands, raw, integer, signed, tuple(step / d for d in divisors))
+    steps = tuple(step / d for d in divisors)
+    return _Number(m.start(), m.end(), cands, raw, integer, signed, steps, bare=len(divisors) > 1)
 
 
 def _within(claim: float, truth: float, signed: int, rel_tol: float, abs_floor: float) -> float | None:
@@ -717,7 +796,7 @@ def _best(num: _Number, facts: Sequence[Fact], rel_tol: float, abs_floor: float)
         if f.exact:
             d = 0.0 if num.integer and abs(num.raw) == f.value else None
         else:
-            ds = [_within(c, f.value, num.signed, rel_tol, abs_floor) for c in num.candidates]
+            ds = [_within(c, f.value, num.signed, rel_tol, abs_floor) for c, _ in num.readings(f)]
             ds = [d for d in ds if d is not None]
             d = min(ds) if ds else None
         if d is not None and d < best_d:
@@ -748,13 +827,8 @@ def _same_metric(f: Fact, fam: _Family | None, count_metric: str | None) -> bool
     return f.metric in (fam.asset if f.asset is not None else fam.portfolio)
 
 
-def _judge_number(num, fam, asset, count_metric, facts, rel_tol, abs_floor, inherited=False):
-    """(asset, metric, status, matched_field) for one number.
-
-    ``inherited``: the metric came from an earlier clause, not the number's
-    own, so any field of the same asset may also match before misattribution
-    is considered ("volatility is 42.1%, versus 38.5% over 60 days").
-    """
+def _judge_number(num, fam, asset, count_metric, facts, rel_tol, abs_floor):
+    """(asset, metric, status, matched_field) for one number."""
     asset, own_m, unattributable = _scope(fam, asset, count_metric)
 
     def pick(pred):
@@ -773,10 +847,6 @@ def _judge_number(num, fam, asset, count_metric, facts, rel_tol, abs_floor, inhe
     hit = _best(num, own, rel_tol, abs_floor)
     if hit:
         return asset, hit.metric, "verified", hit.path
-    if inherited:
-        hit = _best(num, pick(lambda f: f.asset == asset), rel_tol, abs_floor)
-        if hit:
-            return asset, hit.metric, "verified", hit.path
     others = pick(lambda f: f.asset != asset and _same_metric(f, fam, count_metric))
     hit = _best(num, others, rel_tol, abs_floor)
     if hit:
@@ -890,7 +960,7 @@ def _rounds_to(num: _Number, f: Fact) -> bool:
         return num.integer and abs(num.raw) == f.value
     return any(
         _within(c, f.value, num.signed, 0.0, step / 2 + 1e-12) is not None
-        for c, step in zip(num.candidates, num.steps)
+        for c, step in num.readings(f)
     )
 
 
@@ -921,6 +991,8 @@ def _sentence_claims(s, section_asset, ctx: _Ctx) -> list[Claim]:
 
     # Checks 1, 2 and 5: numbers.
     numbers = []  # [clause, family name, asset, claim fields]
+    respective = _respective(s, assets, taken + ignored + asset_spans)
+    label = None  # the last bare "95%" / "99%": (position, "95" or "99")
     for m in _NUMBER.finditer(s):
         if _masked(m.start("num"), m.end("num"), taken + ignored + asset_spans):
             continue
@@ -934,13 +1006,15 @@ def _sentence_claims(s, section_asset, ctx: _Ctx) -> list[Claim]:
             and (m.group("unit") or "").strip() == "%"
             and _VAR_SENTENCE.search(s)
         ):
+            label = (num.start, f"{num.raw:.0f}")
             continue  # "... and at 99% at 5.25%": a confidence label in a VaR sentence
         if num.integer and not num.signed and (1900 <= num.raw <= 2100 or num.raw == 252):
             if not any(p.match(s, num.end) for p, _ in _COUNT_NOUNS):
                 continue  # a year, or the annualization factor
         clause = _clause_bounds(s, num.start)
-        count_metric = next((metric for p, metric in _COUNT_NOUNS if p.match(s, num.end)), None)
-        fam, inherited = None, False
+        listed, listed_noun = respective.get(num.start, (None, None))
+        count_metric = _count_noun(s, num.end) or listed_noun
+        fam, found = None, None
         if count_metric is None:
             after = _nearest_after(mentions, num.end, len(s))
             if after is not None and not s[num.end : after.start].strip():
@@ -949,18 +1023,23 @@ def _sentence_claims(s, section_asset, ctx: _Ctx) -> list[Claim]:
                 found = _nearest_before(mentions, num.start, clause[0]) or _nearest_after(
                     mentions, num.end, clause[1]
                 )
-                if found is None:
+                borrowed = found is None
+                if borrowed:
                     found = _nearest_before(mentions, num.start, 0)
-                    inherited = found is not None
                 fam = found.value if found else None
-        asset = _resolve_asset(assets, len(s), num.start, clause, section_asset)
+                window = _VOL_WINDOW.search(s[clause[0] : clause[1]])
+                if borrowed and window and fam and fam.name.startswith("vol"):
+                    fam = _BY_NAME[f"vol_{window.group(1)}d"]
+                if label and found and fam.name in ("var_95", "var_99") and label[0] > found.start:
+                    fam = _BY_NAME[f"var_{label[1]}"]
+        if fam is None and count_metric is None and num.bare:  # no metric: only as written
+            num = replace(num, candidates=num.candidates[:1], steps=num.steps[:1], bare=False)
+        asset = listed or _resolve_asset(assets, len(s), num.start, clause, section_asset)
         bracket = _TICKERS_AFTER.match(s, num.end)
         named = [x.value for x in _asset_mentions(bracket.group(1), ctx.tickers)] if bracket else []
         if any(named):
             asset = next(t for t in named if t)
-        a, metric, status, field = _judge_number(
-            num, fam, asset, count_metric, facts, rel_tol, abs_floor, inherited
-        )
+        a, metric, status, field = _judge_number(num, fam, asset, count_metric, facts, rel_tol, abs_floor)
         note = None
         if status == "verified":
             if for_investigation:  # also one of the asset's tool results: cite that

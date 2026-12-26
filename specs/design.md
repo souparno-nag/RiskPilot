@@ -1034,7 +1034,7 @@ Text is decomposed per sentence into claims of shape
 **Check 1 — numeric verification**
 ```
 1. Extract candidates:  regex  r'-?\d+\.?\d*\s*%?'  over final text
-2. Normalize:           "42.1%" → 0.421 ; "1.6" → 1.6 (try both scales)
+2. Normalize:           "42.1%" → 0.421 ; "1.6" → 1.6 (÷100 too, against fractions only)
 3. Flatten ground truth into {field_path: value} from RiskSnapshot,
    BacktestResult, and AnomalyRecord list
 4. Match if within tolerance. **Hybrid, not purely relative** — a purely
@@ -1100,10 +1100,16 @@ data into facts:
 
 Non-finite values are dropped.
 
-- *Numbers.* `%`, `pp` → ÷100, `bps` → ÷10 000, `1.6x` as written, and a
-  bare number tries both scales. Magnitudes are compared, because the sign is
-  usually in the words ("fell 2.3%"). An explicitly written `-` or `+` must
-  agree with the truth's sign.
+- *Numbers.* `%`, `pp` → ÷100, `bps` → ÷10 000, `1.6x` as written. A bare
+  number is read as written, and also ÷100 **only against a fraction**
+  (`Fact.fraction`): VaR, volatility, returns, rates, weights,
+  diversification benefit and divergence, their changes, and the tool results
+  in `PERCENT_RESULTS` (the ones DATA shows as percentages) plus
+  `worst_day_share`. P-values, test statistics, correlations, ratios,
+  z-scores, kurtosis and counts are plain numbers. A bare number with no
+  metric named at all is read only as written. Magnitudes are compared,
+  because the sign is usually in the words ("fell 2.3%"). An explicitly
+  written `-` or `+` must agree with the truth's sign.
 - *Metric.* Tried in this order:
   1. A count noun right after the number fixes the metric: "27 breaches" →
      `n_breaches`, "504 observations", "504 test days" → `n_days`, all
@@ -1111,13 +1117,17 @@ Non-finite values are dropped.
   2. A metric word right after it: "4.2σ", "25.2 expected".
   3. The nearest metric word before it in its clause, then after it in the
      clause.
-  4. The nearest before it in the sentence. A metric inherited this way also
-     lets any field of the same asset match ("42.1%, versus 38.5% over 60
-     days").
+  4. The nearest before it in the sentence. A metric inherited this way binds
+     like any other: the figure must match that metric's own value. A
+     borrowed volatility takes the window its own clause names ("42.1%,
+     versus 38.5% over 60 days").
 
   Clauses break at commas, semicolons, parentheses, and words such as and,
   but, while, as, with, versus, than. Plain "VaR" is the 95% VaR unless the
-  sentence carries a "99% level/confidence" label. Plain "volatility" may
+  sentence carries a "99% level/confidence" label, or a bare "at 99%" comes
+  between that mention and the figure ("at 95% stands at 3.28% and at 99% at
+  5.25%"). A plain "score" is an anomaly score, and "p 0.02" a p-value. Plain
+  "volatility" may
   match `vol_20d` or `vol_60d`, and its *direction* is `vol_20d`'s.
 - *Asset.* Tried in this order:
   1. The nearest ticker or "portfolio" before the number in its clause, then
@@ -1126,6 +1136,10 @@ Non-finite values are dropped.
   3. The section's ticker (carry-over).
   4. After it in the sentence.
   5. Otherwise the portfolio.
+
+  A list of figures after a list of as many holdings pairs with them in order
+  ("for MSFT, NVDA and JPM (p-values 0.018, 0.029 and 0.008)"), and a count
+  noun after the last figure is every figure's ("24, 22 and 27 breaches").
 
   Two exceptions. A portfolio-only metric (diversification benefit,
   correlation in aggregate) is the portfolio's whatever ticker is near. A
@@ -1145,6 +1159,18 @@ Non-finite values are dropped.
   not rise") is skipped. A number and a direction word in the same clause, on
   the same asset and metric, form one claim, and a number failure takes
   precedence.
+
+**False accepts closed (T6.5, 2026-12-26).** A bare number used to be read
+as a percentage against any field, and an inherited metric let it match any
+field of the ticker, so a wrong "0.92" could be verified by a p-value of
+0.0092. Both are gone (the *Numbers* and *Metric* rules above). Two stored
+live runs had passed on such matches: "36 breaches" as XOM's +36% volatility
+change, and Christoffersen p-values as XOM's Kupiec p-value. Replaying the 68
+stored live texts, every one that passed before still passes. The cost is
+that a correct figure placed under another metric's words is now rejected
+("...beyond its 99% VaR: MSFT -15.95% against 5.48%", where -15.95% is the
+latest return). An explicit `%` can still match a plain field within
+`abs_floor`.
 
 **Check 4 — causal claims, split into two categories**
 
@@ -1241,8 +1267,8 @@ words.
   like). Without this, a snapshot value within tolerance took the figure. In
   the 2020-03-16 timed run, SPY's "78.30%" volatility matched NVDA's
   +78.87% `change.vol_20d`, and the peer correlation "0.9206" matched its
-  Kupiec p-value of 0.0088 (a bare number is also tried as a percentage, and
-  `abs_floor` is 0.0005). The section was failed for citing no evidence.
+  Kupiec p-value of 0.0088 (read as 0.9206%, a reading a p-value no longer
+  gets). The section was failed for citing no evidence.
   Rounding, not closeness, decides: "78.87%" is the snapshot's change and
   cites nothing. Outside such a sentence nothing changes, so quoting
   `vol_20d` (equal to a tool's `ticker_vol`) is not a citation.
@@ -2842,6 +2868,9 @@ flattering one.
 | `test_repeated_failures_end_the_cycle` | The same failure after a correction round → no second round, renders flagged |
 | `test_failure_only_in_the_observation_gets_one_round` | The 2020-03-16 "This came…" sentence, in the reviewer's observation every time → one round carrying the reviewer's point, then renders flagged |
 | `test_the_observation_only_round_can_pass` | The same, with the reviewer affirming the second draft → one round, passes |
+| `test_bare_number_is_not_a_percentage_of_a_plain_field` | "0.92" against a 0.0092 p-value, and likewise for a correlation, kurtosis and z-score, is rejected (T6.5) |
+| `test_inherited_metric_does_not_widen` | A figure under a borrowed metric must match that metric, not another field of the ticker (T6.5) |
+| `test_stored_runs`, `test_planted_error_base_draft` | The stored live runs and the planted-error base draft read as before (`tests/fixtures/live_drafts.json`) (T6.5) |
 | `test_evidence_figure_near_a_snapshot_value_is_still_cited` | The 2020-03-16 NVDA section: "78.30%" and "0.9206" are matched to the tool results, so the section passes |
 | `test_snapshot_figures_do_not_count_as_citations` | A snapshot figure near, or equal to, a tool result but not quoted as the investigation's finding cites nothing |
 | `test_failed_correction_keeps_the_flagged_text` | A correction round whose writer call fails ends the run on the last checked text, flagged |

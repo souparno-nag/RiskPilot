@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from riskpilot.core.anomaly import top_anomalies
-from riskpilot.core.guardrail import figures, split_sentences, stated_hypotheses
+from riskpilot.core.guardrail import PERCENT_RESULTS, figures, split_sentences, stated_hypotheses
 from riskpilot.models import (
     AnomalyRecord,
     BacktestResult,
@@ -83,15 +83,6 @@ MAX_FIGURES = 6
 PROMPT_PATH = Path(__file__).resolve().parents[1] / "prompts" / "commentary.txt"
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
-# Tool result keys that are fractions (returns, vols, drawdowns): shown as %.
-_EVIDENCE_PERCENT = frozenset(
-    {
-        "ticker_vol", "benchmark_vol", "benchmark_baseline_vol", "ticker_return",
-        "benchmark_return", "vol_10d", "vol_20d", "vol_60d", "baseline_10d", "baseline_20d",
-        "baseline_60d", "pattern_return", "pattern_vol", "analog_return", "analog_vol",
-        "subsequent_20d_vol", "mean_outcome", "max_dd", "worst_single_day",
-    }
-)  # fmt: skip
 _LONG_LIST = 10  # breach_dates and the like: the last 10 are enough to read
 _PLAIN_HYPOTHESIS = {
     "idiosyncratic": "idiosyncratic",
@@ -143,7 +134,7 @@ def _evidence_value(key: str, v: Any) -> Any:
     if isinstance(v, bool) or v is None or isinstance(v, str):
         return v
     if _finite(v):
-        return _pct(v) if key in _EVIDENCE_PERCENT else _num(v)
+        return _pct(v) if key in PERCENT_RESULTS else _num(v)
     return None
 
 
