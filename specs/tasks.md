@@ -459,7 +459,7 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > Built: `correction_router` (deterministic) after `guardrail_check`; the writer node's correction mode (`commentary.correction_from` / `describe_failure` / `Correction`); `after_writer` ends the run when a correction's writer call fails, keeping the last checked text flagged (`correction_failed`). `max_corrections: 2` is in config/thresholds.yaml. The review log gets one line per round (`correction_attempt`). Design §4, §9, §10.5, §15 and §16 updated. No real calls: the cycle hasn't run on the live model yet.
 
 ### T6.5 Guardrail check 1: no false accepts from bare numbers (added 2026-12-25)
-- [ ] A bare number (no % sign) is tried as a percentage only where the metric it is matched to is a fraction, never against plain-number fields (p-values, correlations, ratios, scores)
+- [~] A bare number (no % sign) is tried as a percentage only where the metric it is matched to is a fraction, never against plain-number fields (p-values, correlations, ratios, scores)
 - [ ] A metric inherited from an earlier clause doesn't widen the match to any small value for that ticker: the figure must still match that metric's own value
 - [ ] Tests: a wrong figure that today passes (e.g. "0.92" read as 0.92% and matched to a p-value) is rejected; the guardrail still passes the stored live drafts and the T6.3 planted-error base draft
 
