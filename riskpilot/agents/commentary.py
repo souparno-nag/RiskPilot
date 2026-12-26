@@ -317,16 +317,27 @@ class Correction:
     observation: str | None = None  # the reviewer's `commit` observation, if any
 
     def render(self) -> str:
-        failures = "\n".join(f"- {f}" for f in self.failures)
+        if self.failures:
+            task = (
+                "Your previous commentary failed an automatic fact check against DATA. Each\n"
+                "failed claim is listed below with the reason. Rewrite the commentary: fix\n"
+                "every failed claim by quoting the correct figure from DATA, correcting the\n"
+                "direction, or removing the claim. Keep every sentence that is not listed.\n"
+            )
+            failures = "\nFAILED CLAIMS\n" + "".join(f"- {f}\n" for f in self.failures)
+        else:  # only the reviewer's added observation failed
+            task = (
+                "Your sections passed an automatic fact check against DATA, but the text a\n"
+                "reviewer added after them did not. Rewrite the commentary with the\n"
+                "reviewer's point below worked in, and keep your other sentences.\n"
+            )
+            failures = ""
         return (
             f"\nCORRECTION {self.attempt} of {self.max_attempts}\n"
-            "Your previous commentary failed an automatic fact check against DATA. Each\n"
-            "failed claim is listed below with the reason. Rewrite the commentary: fix\n"
-            "every failed claim by quoting the correct figure from DATA, correcting the\n"
-            "direction, or removing the claim. Keep every sentence that is not listed.\n"
+            f"{task}"
             "\nPREVIOUS COMMENTARY (section name → text)\n"
             f"{json.dumps(self.previous, indent=2, ensure_ascii=False)}\n"
-            f"\nFAILED CLAIMS\n{failures}\n"
+            f"{failures}"
             + (
                 "\nREVIEWER'S POINT\nA reviewer found this missing from your previous commentary:\n"
                 f'"{self.observation}"\n'

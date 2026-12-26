@@ -504,7 +504,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > **Fixed 2026-12-25** (design §10.5):
 >   (1) In a sentence that speaks for an investigation, a figure that is a tool result rounded to the precision written is matched to the evidence, even when a snapshot value is within tolerance. NVDA's "0.9206" had the same fault as "78.30%": it matched the Kupiec p-value 0.0088.
 >   (2) `correction_router` ends the run when no failed claim is in the writer's sections, or when those failures repeat what the last round was sent. The first case gives up the chance that a round would work the reviewer's point into a section.
-> Tests: the four named in design §15; 471 pass. Replaying the stored 2020-03-16 text offline, NVDA's section passes and only the reviewer's "This came…" sentence still fails. No live run since.
+> **Changed 2026-12-26** (owner): an observation-only failure now gets one round, since the writer is sent the reviewer's point; it ends if only the observation fails again. So in (2), only the repeat exit is immediate.
+> Tests: those named in design §15; 471 pass on 2026-12-25. Replaying the stored 2020-03-16 text offline, NVDA's section passes and only the reviewer's "This came…" sentence still fails. No live run since.
 
 > The investigation panel is the demo. It makes the agent's reasoning inspectable instead of asking anyone to trust a paragraph.
 

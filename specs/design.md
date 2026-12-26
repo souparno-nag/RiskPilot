@@ -1319,19 +1319,21 @@ writer (max 2 retries) before rendering with flags.
 - the check passed, or there was nothing to check → END;
 - it failed at the cap (`correction_attempts` = `max_corrections`, config,
   2) → END, and the final text renders with the guardrail's flags;
-- it failed below the cap, but another round couldn't change anything → END,
-  flagged the same way. That is when no failed claim is in the writer's
-  sections (only the reviewer's `added_observation` failed, which the writer
-  can't edit), or when the failures in the writer's sections are the same set
-  (section, sentence, status and reason) as the last round was sent
-  (`correction_failures` in state);
+- it failed below the cap, but the failures in the writer's sections are the
+  same set (section, sentence, status and reason) as the last round was sent
+  (`correction_failures` in state) → END, flagged the same way: the writer
+  didn't or couldn't fix them;
 - otherwise → back to `write_commentary`.
 
-Both early exits were added after the 2020-03-16 timed run (2026-12-06),
-where two rounds of about 25 s each had nothing the writer could fix. The
-first exit has a cost: since the reviewer's point goes back to the writer
-(below), such a round might have worked the point into a section and passed.
-It is given up, and the reviewer's failing sentence renders flagged.
+When only the reviewer's `added_observation` failed, the set is empty. The
+first time, that still gets a round: the writer can't edit the reviewer's
+text, but it is sent the reviewer's point (below) and can work it into a
+section. The prompt then says its sections passed and lists no failed claim.
+If the set comes back empty again, the run ends.
+
+The repeat exit was added after the 2020-03-16 timed run (2026-12-06), where
+two rounds of about 25 s each had nothing the writer could fix; that run
+predates sending the reviewer's point back.
 
 The writer node knows a correction round by the failed `guardrail` in state.
 It increments `correction_attempts` and passes `commentary.correction_from(...)`
@@ -2838,7 +2840,8 @@ flattering one.
 | `test_changed_hypothesis_labels` | Scripted mock whose hypothesis changes only after call 2 → call 2 labelled `True`, others `False`; final call before the cap labelled `None` |
 | `test_self_correction_max_retries` | Guardrail failing differently every round → exactly 2 retries, then renders flagged |
 | `test_repeated_failures_end_the_cycle` | The same failure after a correction round → no second round, renders flagged |
-| `test_failure_only_in_the_observation_runs_no_round` | The 2020-03-16 "This came…" sentence, in the reviewer's observation → no correction round, renders flagged |
+| `test_failure_only_in_the_observation_gets_one_round` | The 2020-03-16 "This came…" sentence, in the reviewer's observation every time → one round carrying the reviewer's point, then renders flagged |
+| `test_the_observation_only_round_can_pass` | The same, with the reviewer affirming the second draft → one round, passes |
 | `test_evidence_figure_near_a_snapshot_value_is_still_cited` | The 2020-03-16 NVDA section: "78.30%" and "0.9206" are matched to the tool results, so the section passes |
 | `test_snapshot_figures_do_not_count_as_citations` | A snapshot figure near, or equal to, a tool result but not quoted as the investigation's finding cites nothing |
 | `test_failed_correction_keeps_the_flagged_text` | A correction round whose writer call fails ends the run on the last checked text, flagged |

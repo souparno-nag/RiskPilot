@@ -189,8 +189,11 @@ def test_correction_router(cfg):
     assert route(False) == "write_commentary"
     assert route(False, 1) == "write_commentary"
     assert route(False, 2) == "end"
-    # The failure isn't in any of the writer's sections.
-    assert route(False, final_commentary={"portfolio_summary": "Other."}) == "end"
+    # The failure isn't in any of the writer's sections: one round, not two.
+    other = {"portfolio_summary": "Other."}
+    assert route(False, final_commentary=other) == "write_commentary"
+    assert route(False, 1, final_commentary=other, correction_failures=()) == "end"
+    assert route(False, 1, final_commentary=other, correction_failures=("x",)) == "write_commentary"
     sent = commentary.failure_lines(report(False), {"portfolio_summary": "Portfolio."})
     assert route(False, 1, correction_failures=sent) == "end"  # the same again
     assert route(False, 1, correction_failures=("something else",)) == "write_commentary"
@@ -215,30 +218,53 @@ OBSERVATION_0316 = (
 
 
 class CommittingLLM(TickerLLM):
+    """Commits ``OBSERVATION_0316`` on the first ``commits`` reviews, then affirms."""
+
+    def __init__(self, commits: int = 99):
+        super().__init__()
+        self.commits = commits
+
     def call(self, prompt, *, stage, errors=None):
-        if stage == "reviewer":
+        if stage == "reviewer" and len(self.reviewer_prompts) < self.commits:
             self.reviewer_prompts.append(prompt)
             return reply({"verdict": "commit", "reasoning": "omitted", "added_observation": OBSERVATION_0316})
         return super().call(prompt, stage=stage, errors=errors)
 
 
-def test_failure_only_in_the_observation_runs_no_round(cfg, tmp_path, monkeypatch):
-    """The real check 4 on the reviewer's sentence: no correction round."""
+@pytest.fixture
+def observation_only_check(monkeypatch):
+    """The real check 4 on the reviewer's pronoun sentence, and nothing else:
+    the fake run's figures aren't 2020-03-16's."""
     real = core_guardrail.verify_commentary
 
-    def observation_only(sections, snapshot, *args, **kwargs):
-        # The fake run's figures aren't 2020-03-16's, so check that sentence alone.
-        sentence = sections[reviewer.ADDED_OBSERVATION].split(". This ")[1]
-        return real({reviewer.ADDED_OBSERVATION: f"This {sentence}"}, snapshot, *args, **kwargs)
+    def check(sections, snapshot, *args, **kwargs):
+        text = sections.get(reviewer.ADDED_OBSERVATION)
+        only = {reviewer.ADDED_OBSERVATION: "This " + text.split(". This ")[1]} if text else {}
+        return real(only, snapshot, *args, **kwargs)
 
-    monkeypatch.setattr(core_guardrail, "verify_commentary", observation_only)
+    monkeypatch.setattr(core_guardrail, "verify_commentary", check)
+
+
+def test_failure_only_in_the_observation_gets_one_round(cfg, tmp_path, observation_only_check):
+    """The writer is sent the reviewer's point once; failing the same way again ends the run."""
     llm = CommittingLLM()
     final = build_graph(cfg, fetch=make_fetch(tmp_path), llm=llm).invoke(initial_state(cfg, AS_OF))
     causal = [c for c in final["guardrail"].claims if c.status == "unsupported_causal"]
     assert [c.note for c in causal] == ['relational claim: "This came" names no figure or metric in the data']
-    assert len(llm.commentary_prompts) == 1 and len(llm.reviewer_prompts) == 1
-    assert final["correction_attempts"] == 0 and final["guardrail"].passed is False
+    assert len(llm.commentary_prompts) == 2 and len(llm.reviewer_prompts) == 2
+    assert final["correction_attempts"] == 1 and final["guardrail"].passed is False
     assert final["final_commentary"][reviewer.ADDED_OBSERVATION] == OBSERVATION_0316
+
+    retry = llm.commentary_prompts[1]
+    assert "CORRECTION 1 of 2" in retry and "REVIEWER'S POINT" in retry and OBSERVATION_0316 in retry
+    assert "Your sections passed" in retry and "FAILED CLAIMS" not in retry
+
+
+def test_the_observation_only_round_can_pass(cfg, tmp_path, observation_only_check):
+    llm = CommittingLLM(commits=1)
+    final = build_graph(cfg, fetch=make_fetch(tmp_path), llm=llm).invoke(initial_state(cfg, AS_OF))
+    assert len(llm.commentary_prompts) == 2
+    assert final["correction_attempts"] == 1 and final["guardrail"].passed
 
 
 def test_feedback_names_each_failed_claim(snapshot, bt, anomalies, nvda):
@@ -265,7 +291,7 @@ def test_feedback_names_each_failed_claim(snapshot, bt, anomalies, nvda):
     )
     text = c.render()
     assert text.startswith("\nCORRECTION 1 of 2\n") and "9.99%" not in text
-    # Only the reviewer's observation failed: nothing to send (the router ends the run).
+    # Only the reviewer's observation failed: no claim of the writer's to send.
     only_obs = core_guardrail.verify_commentary(
         {**dict(GOOD["per_asset"]), "portfolio_summary": GOOD["portfolio_summary"],
          reviewer.ADDED_OBSERVATION: "AAPL's VaR is 9.99%."},
@@ -274,7 +300,7 @@ def test_feedback_names_each_failed_claim(snapshot, bt, anomalies, nvda):
     c = commentary.correction_from(only_obs, {**GOOD["per_asset"], "portfolio_summary": "P",
                                               reviewer.ADDED_OBSERVATION: "AAPL's VaR is 9.99%."},
                                    ["AAPL", "MSFT", "NVDA"], attempt=2, max_attempts=2)  # fmt: skip
-    assert c.failures == ()
+    assert c.failures == () and "Your sections passed" in c.render() and "FAILED CLAIMS" not in c.render()
 
 
 def test_correction_feedback_reaches_the_prompt(snapshot):

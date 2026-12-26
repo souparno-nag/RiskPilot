@@ -218,11 +218,11 @@ def correction_router(state: RiskPilotState, cfg: RiskPilotConfig) -> str:
     check, no check (no draft), or the cap reached ends the run; at the cap
     the final text renders with the guardrail's flags. Deterministic.
 
-    It also ends, flagged, when another round couldn't change anything: no
-    failed claim is in the writer's sections (only the reviewer's added
-    observation failed), or those that are repeat exactly what the last round
-    was sent (``correction_failures``), so the writer didn't or couldn't fix
-    them.
+    It also ends, flagged, when the failures in the writer's sections repeat
+    exactly what the last round was sent (``correction_failures``), so the
+    writer didn't or couldn't fix them. "Only the reviewer's added
+    observation failed" is an empty set of them: it gets one round, since the
+    writer is sent the reviewer's point, and ends if it comes back empty.
     """
     report = state.get("guardrail")
     if report is None or report.passed:
@@ -231,10 +231,8 @@ def correction_router(state: RiskPilotState, cfg: RiskPilotConfig) -> str:
         return "end"
     sections = {k: v for k, v in state["final_commentary"].items() if k != ADDED_OBSERVATION}
     failures = failure_lines(report, sections)
-    if not failures:
-        logger.info("no correction: only the reviewer's added observation failed")
-        return "end"
-    if set(failures) == set(state.get("correction_failures") or ()):
+    previous = state.get("correction_failures")  # None before the first round
+    if previous is not None and set(failures) == set(previous):
         logger.info("no further correction: the last round's failures repeated")
         return "end"
     return "write_commentary"
