@@ -580,6 +580,8 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > - **Still failing:** 2018-02 (expected-text fault); 2025-04 and seed01 ("unremarkable" for holdings that fell sharply without an anomaly, from the writer prompt, changed in `af11fec`); most calm cases.
 > - Not repeated for v2: hand scoring.
 >
+> **v3 code (2026-12-27, at the user's request; not evaluated).** Writer DATA now carries recent context (`core/context.py`, design §12.2): volatility level against own history, a fall beyond the 99% VaR, bunched recent breaches, the market's direction; weak single-detector flags are no longer listed as recent. Ceiling on these 18 cases is **at most 17/18**: `high_vol_2018_02` requires portfolio VaR to rise, and it fell (-0.06%), so no truthful commentary passes. Expected texts and judge stay unchanged. Any v3 score is tuned on these cases; report it as such.
+>
 > Caveat: v2 is post-hoc on the cases its fix came from, so it flatters the change. The `af11fec` fixes are not evaluated. Re-tuning against these 18 cases would make them a training set; a further measurement needs new cases drawn by the same written rules. README "Post-hoc v2" reports all this.
 
 **Done when:** results JSON contains every metric in Design §14.3 and ≥5 of 18 cases escalated.

@@ -894,6 +894,7 @@ def verify_commentary(
     investigations: Mapping[str, InvestigationResult] | Sequence[InvestigationResult] | None = None,
     rel_tol: float = REL_TOL,
     abs_floor: float = ABS_FLOOR,
+    recent_falls: Mapping[str, tuple[str, float]] | None = None,
 ) -> GuardrailReport:
     """Checks 1–5 of §10.5 on the final commentary.
 
@@ -907,6 +908,10 @@ def verify_commentary(
     """
     sections = {PORTFOLIO_SECTION: text} if isinstance(text, str) else dict(text)
     facts = ground_truth(snapshot, backtest, anomalies)
+    facts += [
+        Fact(t, "anomaly.return", value, f"{t}.large_recent_fall[{day}]")
+        for t, (day, value) in (recent_falls or {}).items()
+    ]
     invs = _by_ticker(investigations)
     ctx = _Ctx(
         facts=facts,

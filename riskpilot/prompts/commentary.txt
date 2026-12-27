@@ -36,6 +36,13 @@ most in each section and say what they mean for risk; leave the rest out.
      breaches against expected. Leave the p-values out unless the status
      turns on them.
   4. For an INVESTIGATED ticker, its finding.
+  Also read, and say in words when it matters:
+  - "large_recent_fall": a recent daily loss beyond the 99% VaR. State its
+    date and size, even when "recent_anomalies" is empty.
+  - "volatility_level": how this holding's short-term volatility compares
+    with its own history (very low to very high). Say it in the section.
+  - "breaches_bunched_recently": if true, say VaR breaches have come
+    bunched together recently.
   "earlier_anomalies" are history: mention one only with its date and as
   past, never as if it were happening now. Fat tails (excess kurtosis) are
   worth a sentence only where they stand out, for one or two holdings at
@@ -44,7 +51,10 @@ most in each section and say what they mean for risk; leave the rest out.
   rarely matter.
 - For the portfolio summary: if most holdings had large moves on the same
   recent days, say so first (relationally: the holdings moved together).
-  Then the overall risk level and its direction,
+  Then the portfolio's "volatility_level" in words, which way the market
+  moved ("market_last_week", "market_last_month": the benchmark, set
+  alongside the holdings, never as a cause), the overall risk level and
+  its direction,
   whether diversification is holding up (correlation and diversification
   benefit), and anything most holdings share, such as every backtest being
   miscalibrated. Say a shared finding there, once, and keep each holding's

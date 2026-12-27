@@ -922,3 +922,12 @@ def test_holding_pair_names_are_not_outside_names(check):
     assert "unsupported_causal" not in statuses(rep), rep.claims
     bad = check({"portfolio_summary": "Diversification is limited, with the AAPL-ACME pair alongside a mean pairwise correlation of 0.52."})
     assert "unsupported_causal" in statuses(bad)
+
+
+def test_large_recent_fall_is_a_verified_figure(snapshot, bt):
+    """A fall the anomaly detectors didn't flag is still DATA the writer may quote."""
+    text = {"NVDA": "NVDA fell 7.31% on 2020-03-18."}
+    without = verify_commentary(text, snapshot, bt)
+    assert "unverified_number" in statuses(without)
+    with_fall = verify_commentary(text, snapshot, bt, recent_falls={"NVDA": ("2020-03-18", -0.0731)})
+    assert with_fall.passed, with_fall.claims

@@ -2332,7 +2332,21 @@ run `20261206T092808Z`: a single window-wide "most severe anomaly" list let
 the writer quote a years-old anomaly on a calm day as if current, and lose
 the day's move in a fixed volatility/backtest/kurtosis template (tasks T7.2,
 analysis). Called without `recent_since`, `writer_data` keeps the single
-`top_anomalies` list. The backtest entry includes
+`top_anomalies` list.
+
+*Recent context* (`core/context.py`, added 2026-12-27 after eval run
+`20261226T205833Z`). Per holding: `volatility_level` (the latest 20-day
+volatility ranked against its own lookback: very low below the 10th
+percentile, low below the 30th, typical below the 70th, high below the 90th,
+else very high), `large_recent_fall` (date and return of the worst day in the
+recency window, only if beyond the 99% VaR) and `breaches_bunched_recently`
+(3 or more breaches in the last 20 days). For the portfolio:
+`volatility_level`, and `market_last_week` / `market_last_month`, the
+benchmark's direction in words (within ±1% is "roughly flat"). These bands
+are wording rules, not risk thresholds, so they are constants. The fall is
+the only new figure, and the guardrail takes it as a fact (`recent_falls`).
+`recent_anomalies` leaves out a low-severity flag raised by one detector
+only, which is too weak to report as news; escalation still sees it. The backtest entry includes
 `expected_breach_rate` (5% at 95%), since a writer naturally quotes it. An investigated ticker
 also has `investigation`: `hypothesis`, `confidence`, `terminated_by`, and
 the evidence as each tool's `args` and `result` (its `result_values`; an

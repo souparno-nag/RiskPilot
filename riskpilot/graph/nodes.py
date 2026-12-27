@@ -26,7 +26,7 @@ from riskpilot.adapters import market_data
 from riskpilot.adapters.config_loader import RiskPilotConfig
 from riskpilot.agents import commentary, reviewer
 from riskpilot.core import guardrail as core_guardrail
-from riskpilot.core import anomaly, backtest, escalation, risk
+from riskpilot.core import anomaly, backtest, context, escalation, risk
 from riskpilot.core import returns as core_returns
 from riskpilot.graph.routers import frozen_holdings, missing_holdings
 from riskpilot.graph.state import InvestigationState, RiskPilotState
@@ -492,7 +492,28 @@ def _writer_data(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
         escalated=state.get("escalated_tickers") or [],
         top_n=cfg.thresholds.top_anomalies_per_asset,
         recent_since=_recent_since(state, cfg),
+        context=_context(state, cfg),
     )
+
+
+def _context(state: RiskPilotState, cfg: RiskPilotConfig) -> dict | None:
+    returns = state.get("returns")
+    if returns is None or len(returns.index) == 0:
+        return None
+    return context.recent_context(
+        returns,
+        state["snapshot"],
+        state.get("backtest") or {},
+        benchmark=cfg.thresholds.investigator.benchmark_ticker,
+        weights=state["snapshot"].portfolio.weights,
+        lookback_days=state.get("lookback_days") or cfg.portfolio.lookback_days,
+        recent_days=cfg.thresholds.escalation.recency_window_days,
+    )
+
+
+def _recent_falls(state: RiskPilotState, cfg: RiskPilotConfig) -> dict:
+    per_asset = (_context(state, cfg) or {}).get("per_asset", {})
+    return {t: e["large_recent_fall"] for t, e in per_asset.items() if "large_recent_fall" in e}
 
 
 def _recent_since(state: RiskPilotState, cfg: RiskPilotConfig):
@@ -564,6 +585,7 @@ def guardrail_check(state: RiskPilotState, cfg: RiskPilotConfig, log: ReviewLogg
             state.get("merged_anomalies") or [],
             investigations=state.get("investigations") or [],
             rel_tol=cfg.thresholds.guardrail_rel_tol,
+            recent_falls=_recent_falls(state, cfg),
         )
 
     report = check(final)

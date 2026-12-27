@@ -513,10 +513,23 @@ def test_writer_data_splits_recent_and_earlier_anomalies(snapshot, anomalies):
     data = commentary.writer_data(snapshot, anomalies=anomalies, top_n=3, recent_since=dt.date(2020, 3, 16))
     nvda = data["per_asset"]["NVDA"]
     assert data["recent_since"] == "2020-03-16" and "top_anomalies" not in nvda
-    assert [a["date"] for a in nvda["recent_anomalies"]] == ["2020-03-16", "2020-03-18"]
+    assert [a["date"] for a in nvda["recent_anomalies"]] == ["2020-03-16"]  # the 18th is a weak flag
     assert [a["date"] for a in nvda["earlier_anomalies"]] == ["2020-03-12", "2020-03-09"]
     assert data["per_asset"]["AAPL"]["recent_anomalies"] == []
     prompt = commentary.render_prompt(data, direction_lag_days=LAG)
     assert '"recent_anomalies" lists' in prompt and '"earlier_anomalies" are history' in prompt
     # Without a cutoff, the single ranked list as before.
     assert "top_anomalies" in commentary.writer_data(snapshot, anomalies=anomalies)["per_asset"]["NVDA"]
+
+
+def test_writer_data_adds_context_and_drops_weak_flags(snapshot, anomalies):
+    """Recent context reaches DATA, and a lone low-severity flag isn't news."""
+    ctx = {
+        "portfolio": {"volatility_level": "low", "market_last_week": "falling"},
+        "per_asset": {"NVDA": {"volatility_level": "high", "large_recent_fall": ("2020-03-18", -0.0731)}},
+    }
+    data = commentary.writer_data(snapshot, anomalies=anomalies, recent_since=dt.date(2020, 3, 16), context=ctx)
+    nvda = data["per_asset"]["NVDA"]
+    assert data["portfolio"]["market_last_week"] == "falling" and nvda["volatility_level"] == "high"
+    assert nvda["large_recent_fall"] == {"date": "2020-03-18", "return": "-7.31%"}
+    assert [a["date"] for a in nvda["recent_anomalies"]] == ["2020-03-16"]  # the 18th is low, one detector

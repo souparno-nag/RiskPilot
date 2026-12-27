@@ -188,6 +188,10 @@ def _anomaly(r: AnomalyRecord) -> dict:
     }
 
 
+def _weak(r: AnomalyRecord) -> bool:
+    return r.severity == "low" and r.agreement != "both"
+
+
 def writer_data(
     snapshot: RiskSnapshot,
     backtest: Mapping[str, BacktestResult] | None = None,
@@ -197,6 +201,7 @@ def writer_data(
     escalated: Sequence[str] = (),
     top_n: int = 3,
     recent_since: date | None = None,
+    context: Mapping[str, Any] | None = None,
 ) -> dict:
     """The DATA block as JSON-ready values (module docstring for the formats).
 
@@ -237,7 +242,11 @@ def writer_data(
     if recent_since is None:
         top = top_anomalies(anomalies, top_n)
     else:
-        recent = top_anomalies([r for r in anomalies if r.observed_on >= recent_since], top_n)
+        # A low-severity flag from one detector alone is too weak to report
+        # as news; it stays in the escalation and dashboard data.
+        recent = top_anomalies(
+            [r for r in anomalies if r.observed_on >= recent_since and not _weak(r)], top_n
+        )
         earlier = top_anomalies([r for r in anomalies if r.observed_on < recent_since], top_n)
     per_asset = {}
     for t, a in snapshot.per_asset.items():
@@ -261,10 +270,18 @@ def writer_data(
             entry["earlier_anomalies"] = [_anomaly(r) for r in earlier if r.ticker == t]
         if t in invs:
             entry["investigation"] = _investigation(invs[t])
+        if context:
+            extra = dict(context["per_asset"].get(t, {}))
+            fall = extra.pop("large_recent_fall", None)
+            if fall:
+                extra["large_recent_fall"] = {"date": fall[0], "return": _pct(fall[1], signed=True)}
+            entry.update(extra)
         per_asset[t] = entry
     out = {"as_of": snapshot.as_of.isoformat(), "portfolio": portfolio, "per_asset": per_asset}
     if recent_since is not None:
         out["recent_since"] = recent_since.isoformat()
+    if context:
+        portfolio.update(context["portfolio"])
     return out
 
 
