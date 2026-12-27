@@ -190,11 +190,10 @@ pre-registered first run. The full output is in
 `eval/results_20261206T092808Z.json`, and the analysis is under T7.2 in
 `specs/tasks.md`.
 
-> **The commentary writer was changed after this run.** The changes follow
-> this run's analysis (below). **The changed writer has not been re-run
-> yet.** So these figures describe the writer as it was before the
-> changes, not the code in this repository. When a re-run is done, it will
-> be reported beside this one, and this run stays the headline.
+> **The commentary writer was changed after this run,** based on its
+> analysis (below), and re-run as a post-hoc **v2** (run
+> `20261226T205833Z`, [below](#post-hoc-v2-after-the-writer-fix)): **6/18**
+> against this run's 3.67/18. This run stays the pre-registered headline.
 
 **Setup.** 18 cases on the same five-stock portfolio (AAPL, MSFT, NVDA, JPM,
 XOM; 504-day lookback), in four strata. The strata and selection rules were
@@ -295,9 +294,59 @@ above and have **not yet been evaluated**:
 - A correction round now passes the reviewer's accepted observation back to
   the writer.
 
-A re-run of the changed writer hasn't been done. When it is, it will be
-reported as a post-hoc v2 beside this run, and `20261206T092808Z` stays the
-pre-registered headline.
+### Post-hoc v2, after the writer fix
+
+**Run `20261226T205833Z`** (2026-12-26), at commit `e5bf10d`: the writer
+changes above, plus two guardrail fixes and one correction-round change
+made between the runs (tasks T6.5 and the T7.1 follow-ups). Same 18 cases,
+same pipeline (`claude-cli`, `claude-sonnet-5-5`) and same judge. Full
+output: `eval/results_20261226T205833Z.json`; per-case comparison under
+T7.2 in `specs/tasks.md`.
+
+| | v1 (`20261206T092808Z`, headline) | v2 (post-hoc) |
+|---|---|---|
+| **All cases** | 3.67 / 18 | **6.00 / 18** |
+| Cases most verdicts passed | 4 / 18 | 6 / 18 |
+| `high_vol` / `calm` / `breach_cluster` / `random` | 1.67 / 0.33 / 0.67 / 1.00 | 2.00 / 0.67 / 1.33 / 2.00 |
+| Ablation, Investigator off vs on (11 escalated cases) | 1.00 vs 3.33 | 3.67 vs 4.33 |
+| Hypothesis accuracy, known answers | 17 / 17 | 17 / 17 |
+| Reviewer: disagree / commit / affirm | 36% / 64% / 0% | 26% / 46% / 29% |
+| Guardrail failure rate | 2 / 18 | 4 / 18 (all false rejects, see below) |
+| Judge: unanimous cases, mean variance | 15 / 18, 0.037 | 14 / 18, 0.049 |
+
+What it shows:
+
+- **The writer fix worked where it was aimed.** Sections now lead with the
+  recent move, and every stratum improved. The reviewer now affirms 29% of
+  drafts instead of never, consistent with drafts that are more complete.
+- **The Investigator's measured lift shrank, from +2.33 to +0.67 of 11.**
+  The fixed writer now describes a move relationally even when nobody
+  investigated it. So much of v1's ablation gap measured the writer's
+  omissions, not what the Investigator adds. Its own accuracy is unchanged
+  at 17/17. Its effect on commentary that a judge scores is small on this
+  set, and the set is too small to be sure of it either way.
+- **All four guardrail failures were false rejects.** Three came from
+  holding-pair names such as `JPM-XOM` read as outside names, and one from
+  "a sharp rise in correlation" tied to the wrong metric. Both are fixed
+  after the run (`af11fec`); replayed offline, all four texts pass.
+- **What still fails:**
+  - `high_vol_2018_02`: its expected text is at fault (finding 3 above).
+  - `high_vol_2023_05`: the judge read NVDA's window-level breach count as
+    contradicting the "not a VaR breach" must-not, an ambiguity in the
+    expected text.
+  - `high_vol_2025_04` and `random_seed42_01`: holdings that fell sharply
+    without crossing the anomaly threshold were called "unremarkable". That
+    phrase came from the writer prompt, which was changed after the run
+    (`af11fec`), not re-run.
+  - Most calm cases still fail.
+
+**Caveats.**
+- v2 is post-hoc on the same 18 cases the analysis came from. That favours
+  it, so it overstates how the change would do on new cases.
+- The hand-scoring check wasn't repeated for v2.
+- The fixes after v2 (`af11fec`) have not been evaluated. Tuning again
+  against these 18 cases would turn them into a training set. An honest
+  next measurement needs new cases, chosen by the same written rules.
 
 ## Isolation-forest contamination: sensitivity check
 

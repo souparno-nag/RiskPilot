@@ -568,7 +568,19 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 > - A correction round now carries the reviewer's accepted `commit` observation back to the writer.
 > - Design §12.2 and the correction paragraph are updated; tests: `test_writer_data_splits_recent_and_earlier_anomalies`, `test_correction_carries_the_reviewers_point`.
 >
-> Next: a v2 eval run, reported beside v1 (v1 stays the headline).
+> **v2 run `20261226T205833Z` (user, 2026-12-26; post-hoc, v1 stays the headline).** Same 18 cases, pipeline `claude-cli` `claude-sonnet-5-5`, judge Groq `gpt-oss-120b`, code at `e5bf10d` (writer fix + T6.5 + the T7.1 follow-ups + one observation-only correction round). No failed call.
+> - **Headline 6/18** (v1 3.67), majority-pass 6 (v1 4). Strata: high_vol 2/5, calm 0.67/4, breach_cluster 1.33/4, random 2/5. Every stratum up.
+> - **Gained:** 2020-03 (0→3/3), 2014-06 (0→2/3), 2015-09 (2→3/3), 2026-11 (0→1/3), seed02 (0→1/3), seed05 (0→2/3).
+> - **Lost:** 2023-05 (2→0/3). The judge read NVDA's window-level breach count as contradicting the "not a VaR breach" must-not, an expected-text ambiguity. Also 2023-12 (1→0/3), a calm case that flipped in v1 too.
+> - Verdict points 11 → 18 (+10 gained, −3 lost).
+> - **Ablation:** off 3.67/11 vs on 4.33/11 (v1: 1 vs 3.33). The Investigator's measured lift shrank to +0.67, because the fixed writer now describes uninvestigated moves relationally; v1's gap largely measured the writer's omissions.
+> - **Investigator:** accuracy 17/17 unchanged, the same distribution (inconclusive 9.5%); 20 concluded, 1 hit the cap. Efficiency 0.49.
+> - **Reviewer:** disagree 26%, commit 46%, **affirm 29%** (v1 0%); φ with guardrail failures −0.08. Variance 0.049, 14/18 unanimous.
+> - **Guardrail failure 4/18, all false rejects.** Three were holding-pair names (`JPM-XOM`) read as outside names, one "a sharp rise in correlation" tied to the wrong metric. Fixed after the run in `af11fec`, with tests; replaying v2's 18 final texts offline, 4 failed → 0, and no other verdict changed.
+> - **Still failing:** 2018-02 (expected-text fault); 2025-04 and seed01 ("unremarkable" for holdings that fell sharply without an anomaly, from the writer prompt, changed in `af11fec`); most calm cases.
+> - Not repeated for v2: hand scoring.
+>
+> Caveat: v2 is post-hoc on the cases its fix came from, so it flatters the change. The `af11fec` fixes are not evaluated. Re-tuning against these 18 cases would make them a training set; a further measurement needs new cases drawn by the same written rules. README "Post-hoc v2" reports all this.
 
 **Done when:** results JSON contains every metric in Design §14.3 and ≥5 of 18 cases escalated.
 
