@@ -1154,7 +1154,12 @@ Non-finite values are dropped.
   data and are unverified by design.
 - *Direction.* A direction word (the lists above, with inflections such as
   rising, increase, falls) is tied to the nearest metric word in its clause,
-  before it first, then after. It is checked only when that metric has a
+  before it first, then after. The exception is a noun form followed by "in"
+  or "of" and a metric ("a sharp rise in correlation", "a fall of the
+  diversification benefit"): that metric is the subject, whatever comes
+  earlier in the clause. Added 2026-12-27 after eval run
+  `20261226T205833Z`, where "the 0.02% diversification benefit comes
+  alongside a sharp rise in correlation" was read as the benefit rising. It is checked only when that metric has a
   `change` entry for the resolved asset or the portfolio. A negated word ("did
   not rise") is skipped. A number and a direction word in the same clause, on
   the same asset and metric, form one claim, and a number failure takes
@@ -1295,7 +1300,11 @@ words.
      (pandemic, COVID, earnings, tariffs, rate cut, news, sentiment...), or
      a capitalized word mid-sentence that is not a holding, a name some tool
      returned, a month, a weekday or one of the commentary's own terms (VaR,
-     Kupiec, Investigator...). So `COVID-19`, `Fed` and `S&P` all fail.
+     Kupiec, Investigator...). So `COVID-19`, `Fed` and `S&P` all fail. A
+     pair of holdings joined by a hyphen or slash (`JPM-XOM`, DATA's own
+     `pairwise_correlation` key) is not an outside name; a pair with any
+     unknown part (`JPM-ACME`) still fails. Added 2026-12-27 after eval run
+     `20261226T205833Z`, where three correct sentences failed on pair names.
      Naming an event next to a move is an implied cause. The Investigator's
      `reasoning` is not a data source: in the T5.3 live runs it named
      COVID-19 although no tool returned it. A token like `COVID-19` is a

@@ -26,8 +26,10 @@ most in each section and say what they mean for risk; leave the rest out.
      anomalies since DATA's "recent_since" (the last few trading days). If
      it has any, lead with that move: its date, what moved (its value, or
      the latest return) and its severity. A large gain is a rise, not a
-     loss. If the list is empty, the recent days were unremarkable for this
-     holding: do not describe any anomaly as current.
+     loss. If the list is empty, no move crossed the anomaly threshold: do
+     not describe any anomaly as current, and do not call the recent days
+     unremarkable. A holding whose volatility is already high can fall
+     sharply without an anomaly, so if its latest return is large, say so.
   2. Its risk level and direction: one VaR or volatility figure, and its
      change if the change is large.
   3. Whether VaR has held up: read the backtest's "status" and quote the

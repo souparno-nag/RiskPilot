@@ -902,3 +902,23 @@ def test_bare_number_without_a_metric_is_read_as_written(check):
     assert not check({"MSFT": "MSFT shows 24."}).passed  # nor AAPL's 24 breaches, its own
     assert check({"MSFT": "MSFT shows 0.24."}).passed
     assert check({"MSFT": "MSFT shows 24%."}).passed
+
+
+def test_noun_form_direction_names_its_own_metric(check):
+    """'a sharp rise in correlation' is about correlation, not the metric earlier
+    in the clause (eval run 20261226T205833Z, high_vol_2020_03: read as the
+    diversification benefit rising, a false wrong_direction)."""
+    rep = check({"portfolio_summary": "The thin 0.58% diversification benefit comes alongside a sharp rise in correlation."})
+    assert rep.passed, [(c.status, c.matched_field) for c in rep.claims]
+    # The ordinary reading still applies, and still catches a reversed direction.
+    assert only(check({"portfolio_summary": "The diversification benefit rose."})).status == "wrong_direction"
+    assert check({"portfolio_summary": "A sharp fall in correlation."}).claims[0].status == "wrong_direction"
+
+
+def test_holding_pair_names_are_not_outside_names(check):
+    """DATA's pairwise_correlation keys ('AAPL-NVDA') are not outside names
+    (eval run 20261226T205833Z: three false unsupported_causal rejects)."""
+    rep = check({"portfolio_summary": "Diversification is limited, with the AAPL-NVDA pair alongside a mean pairwise correlation of 0.52."})
+    assert "unsupported_causal" not in statuses(rep), rep.claims
+    bad = check({"portfolio_summary": "Diversification is limited, with the AAPL-ACME pair alongside a mean pairwise correlation of 0.52."})
+    assert "unsupported_causal" in statuses(bad)

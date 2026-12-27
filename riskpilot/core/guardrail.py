@@ -456,6 +456,8 @@ DIRECTION_DOWN = (
 ).split()
 _DIRECTION = re.compile(rf"\b({'|'.join(DIRECTION_UP + DIRECTION_DOWN)})\b", re.I)
 _NEGATION = re.compile(r"\b(?:not|no|never|neither|nor)\b|n't\b", re.I)
+# "rise in <metric>", "fall of the <metric>": the metric right after names the direction's subject.
+_NOUN_DIRECTION = re.compile(r"\s+(?:in|of)\s+(?:(?:the|its|their|portfolio|mean|pairwise)\s+)*", re.I)
 
 _CLAUSE_BREAK = re.compile(
     r",(?!\d)|;|:|—|–|\s-\s|\(|\)"
@@ -1072,9 +1074,16 @@ def _sentence_claims(s, section_asset, ctx: _Ctx) -> list[Claim]:
         clause = _clause_bounds(s, m.start())
         if _EVIDENCE_WORDS.search(s[clause[0] : clause[1]]):
             continue  # "peer correlation rose": a tool result, not the snapshot's change
-        found = _nearest_before(mentions, m.start(), clause[0]) or _nearest_after(
-            mentions, m.end(), clause[1]
-        )
+        # A noun form names its own metric: "a sharp rise in correlation" is
+        # about correlation, not the metric earlier in the clause (eval run
+        # 20261226T205833Z: "the 0.02% diversification benefit comes alongside
+        # a sharp rise in correlation" was read as diversification rising).
+        after = _nearest_after(mentions, m.end(), clause[1])
+        of_form = _NOUN_DIRECTION.match(s, m.end())
+        if after is not None and of_form and m.end() <= after.start <= of_form.end():
+            found = after
+        else:
+            found = _nearest_before(mentions, m.start(), clause[0]) or after
         if found is None:
             continue
         fam: _Family = found.value
@@ -1128,6 +1137,12 @@ def _outside_terms(s: str, names: frozenset[str]) -> list[str]:
         if not before or before[-1] in _PHRASE_START:
             continue  # first word of the sentence or a phrase
         if tok in names or tok.lower() in _OWN_TERMS:
+            continue
+        # A holding pair such as "JPM-XOM" is DATA's own pairwise_correlation
+        # key, not an outside name (eval run 20261226T205833Z: three false
+        # rejects, each costing correction rounds).
+        parts = re.split(r"[-/–]", tok)
+        if len(parts) > 1 and all(p in names for p in parts):
             continue
         found.append(tok)
     out, seen = [], set()
