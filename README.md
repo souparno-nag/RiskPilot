@@ -193,7 +193,8 @@ pre-registered first run. The full output is in
 > **The commentary writer was changed after this run,** based on its
 > analysis (below), and re-run as a post-hoc **v2** (run
 > `20261226T205833Z`, [below](#post-hoc-v2-after-the-writer-fix)): **6/18**
-> against this run's 3.67/18. This run stays the pre-registered headline.
+> against this run's 3.67/18, then as **v3**: **10/18**. Both are tuned on
+> the same cases. This run stays the pre-registered headline.
 
 **Setup.** 18 cases on the same five-stock portfolio (AAPL, MSFT, NVDA, JPM,
 XOM; 504-day lookback), in four strata. The strata and selection rules were
@@ -347,6 +348,32 @@ What it shows:
 - The fixes after v2 (`af11fec`) have not been evaluated. Tuning again
   against these 18 cases would turn them into a training set. An honest
   next measurement needs new cases, chosen by the same written rules.
+
+### Post-hoc v3
+
+**Run `20261228T025002Z`** (commit `aee4fdf`). After v2 the writer was also
+given recent context: volatility level against the stock's own history,
+large recent falls, bunched breaches and the market's direction. Same cases,
+models and judge.
+
+| | v1 (headline) | v2 | v3 |
+|---|---|---|---|
+| **All cases** | 3.67 / 18 | 6.00 / 18 | **10.00 / 18** |
+| `high_vol` / `calm` / `breach_cluster` / `random` | 1.67 / 0.33 / 0.67 / 1.00 | 2.00 / 0.67 / 1.33 / 2.00 | 2.00 / 2.33 / 1.67 / 4.00 |
+| Ablation, off vs on (11 cases) | 1.00 vs 3.33 | 3.67 vs 4.33 | 5.00 vs 5.67 |
+| Hypothesis accuracy | 17 / 17 | 17 / 17 | 16 / 17 |
+| Reviewer affirm rate | 0% | 29% | 58% |
+| Guardrail failures | 2 / 18 | 4 / 18 | 2 / 18 |
+
+**Read v3 as fit to these cases, not as measured quality.** Each round of
+changes came from studying the failures on the same 18 cases, so the rise
+from 3.67 to 10 says little about new ones. Measuring that needs new cases
+drawn by the same written rules, which has not been done.
+
+The ceiling on these cases is **at most 17 / 18**: `high_vol_2018_02`
+expects portfolio VaR to rise, and in the data it fell. The other cases
+still failing mostly expect wording or facts the commentary did not give,
+such as large losses on every holding or very low portfolio volatility.
 
 ## Isolation-forest contamination: sensitivity check
 

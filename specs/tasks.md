@@ -582,6 +582,14 @@ Checkbox legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cut
 >
 > **v3 code (2026-12-27, at the user's request; not evaluated).** Writer DATA now carries recent context (`core/context.py`, design §12.2): volatility level against own history, a fall beyond the 99% VaR, bunched recent breaches, the market's direction; weak single-detector flags are no longer listed as recent. Ceiling on these 18 cases is **at most 17/18**: `high_vol_2018_02` requires portfolio VaR to rise, and it fell (-0.06%), so no truthful commentary passes. Expected texts and judge stay unchanged. Any v3 score is tuned on these cases; report it as such.
 >
+> **v3 run `20261228T025002Z` (user, 2026-12-28; post-hoc and tuned on these cases; v1 stays the headline).** Code `aee4fdf`, same models and cases, no failed call.
+> - **Headline 10/18** (v1 3.67, v2 6). Strata: high_vol 2/5, calm 2.33/4, breach_cluster 1.67/4, random 4/5. Ablation off 5/11 vs on 5.67/11.
+> - **Investigator accuracy 16/17** (first miss): NVDA 2018-11-16 ran to the iteration cap and answered `regime_change`, not idiosyncratic.
+> - Reviewer disagree 15% / commit 27% / affirm 58%. Variance 0.025, 16/18 unanimous.
+> - Guardrail failures 2/18, both explanatory sentences without a supported hypothesis (2023-05: the hypothesis not restated; 2026-11: a finding cited under `inconclusive`). Not fixed.
+> - **Still 0/3:** 2018-02 (expected VaR rise did not happen); 2023-05 (breach count read as a VaR breach); 2025-04 (wants large losses on every holding); 2017-11 (wants very low portfolio volatility); 2024-08 (wants same-day losses); 2026-11 (second NVDA loss and others' falls missing); seed04 (market pullback missing). 2023-12 passed 1/3.
+> - README "Post-hoc v2 and v3" reports this. Tuning stops here: further work on these cases would measure fit to them.
+>
 > Caveat: v2 is post-hoc on the cases its fix came from, so it flatters the change. The `af11fec` fixes are not evaluated. Re-tuning against these 18 cases would make them a training set; a further measurement needs new cases drawn by the same written rules. README "Post-hoc v2" reports all this.
 
 **Done when:** results JSON contains every metric in Design §14.3 and ≥5 of 18 cases escalated.
